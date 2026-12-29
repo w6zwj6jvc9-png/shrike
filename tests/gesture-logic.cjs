@@ -21,22 +21,24 @@ class El {
  setAttribute(){}
  animate(frames,options){const a={frames,options,cancel(){this.cancelled=true}};animations.push(a);return a}
  showModal(){this.open=true} close(){this.open=false;this.onclose?.()}
- focus(){} setCustomValidity(){} reportValidity(){}
+ focus(){} blur(){} setCustomValidity(){} reportValidity(){}
  setPointerCapture(){} addEventListener(){}
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','tidy']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','quickComposer','quickText','quickSend']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
-const document={querySelector:q=>({main,textarea:area,nav,'#boardTools':elements.boardTools,'#boardControls':elements.boardControls,'#tidy':elements.tidy})[q],createElement:t=>new El(t)}
+elements.quickComposer.hidden=true;elements.quickComposer.getBoundingClientRect=()=>({left:10,top:525,width:370,height:54})
+const body=new El('body');nav.append(elements.capture);body.append(main,nav,elements.quickComposer)
+const document={body,querySelector:q=>({main,textarea:area,nav,...Object.fromEntries(ids.map(id=>['#'+id,elements[id]]))})[q],createElement:t=>new El(t)}
 main.append(elements.board)
 const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:reduced})},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,crypto:require('node:crypto').webcrypto,confirm:()=>true,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
 vm.runInContext(js,context)
 const run=s=>vm.runInContext(s,context)
 const init=(zoom=1)=>{
-  timers.clear();animations.length=0;elements.editor.close();reduced=false
-  run("stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));bundles=[];deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+  timers.clear();animations.length=0;elements.editor.close();reduced=false;for(const el of [...body.children])if(el.classList?.contains('capture-flight'))el.remove()
+  run("closeQuickComposer();discardPull(capturePull);capturePull=null;composePull=null;clipboardBusy=false;ignoreClipboardClick=false;ignoreComposeClick=false;stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));bundles=[];deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
@@ -349,7 +351,72 @@ console.log('PASS real gestures drive the new material interface without alterin
  assert.equal(prevented,true);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'photo');assert.ok(saved.notes.at(-1).extra.startsWith('data:image/png'))
  console.log('PASS image file drop saves a local photo without the editor')
 
-assert.equal(nav.children.length,4);assert.deepEqual(nav.children.map(b=>b.title),['メモを追加','画像を追加','リンクを追加','引用を追加']);console.log('PASS minimal toolbar retains four labeled creation controls')
+// Quick input and clipboard use the live DOM controls, not direct calls
+// to the private add function, and include simulated iOS permission failure.
+const quickEvent=(target,x,y,id=91)=>({...event(target,x,y,id),preventDefault(){}})
+elements.capture.getBoundingClientRect=()=>({left:55,top:720,width:44,height:44})
+elements.quickSend.getBoundingClientRect=()=>({left:330,top:534,width:44,height:44})
+init();nav.children[1].click();assert.equal(elements.quickComposer.hidden,false)
+elements.quickText.value='一枚目';elements.quickSend.onclick()
+assert.equal(noteCount(),5);assert.equal(elements.quickComposer.hidden,false);assert.equal(elements.quickText.value,'')
+assert.equal(run('activeArrivals.size'),1)
+elements.quickText.value='二枚目';elements.quickSend.onclick()
+assert.equal(noteCount(),6);assert.equal(run('activeArrivals.size'),2);assert.equal(saved.notes.at(-1).text,'二枚目')
+assert.ok(body.children.filter(el=>el.classList?.contains('capture-flight')).length===2)
+frames(30);assert.equal(run('activeArrivals.size'),0);assert.equal(body.children.filter(el=>el.classList?.contains('capture-flight')).length,0)
+elements.quickSend.onclick();assert.equal(elements.quickComposer.hidden,true)
+elements.undo.click();assert.equal(noteCount(),5);elements.undo.click();assert.equal(noteCount(),4)
+console.log('PASS consecutive quick notes keep the composer open and animate independently; empty send closes; each can be undone')
+init();nav.children[1].click();elements.quickText.value='スワイプで追加'
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,480));assert.equal(run('composePull.drawn.x'),352);assert.equal(run('composePull.drawn.y'),455);assert.equal(noteCount(),4)
+elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,480));elements.quickSend.onclick()
+assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).text,'スワイプで追加');assert.equal(elements.quickComposer.hidden,false)
+elements.quickText.value='刺す';elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,405,556));elements.quickSend.onpointerup(quickEvent(elements.quickSend,405,556))
+assert.equal(saved.notes.at(-1).spiked,true);assert.equal(noteCount(),6)
+console.log('PASS swipe up commits once, follows the finger exactly, and right swipe spikes')
+init();nav.children[1].click();elements.quickText.value='未追加'
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,490));elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,556));elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,556))
+assert.equal(noteCount(),4);assert.equal(elements.quickText.value,'未追加');assert.equal(elements.quickComposer.hidden,false)
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,480));elements.quickSend.onpointercancel(quickEvent(elements.quickSend,352,480));assert.equal(noteCount(),4)
+await document.onpaste({target:elements.quickText,clipboardData:{files:[],types:['text/plain'],getData:()=> 'ネイティブペースト'},preventDefault(){throw Error('native input paste was intercepted')}})
+assert.equal(noteCount(),4)
+console.log('PASS returning or cancelling a quick pull preserves the draft; native input paste is not intercepted')
+init();let clipboardReads=0
+context.navigator.clipboard={read:async()=>{clipboardReads++;return [{types:['text/plain'],getType:async()=>({text:async()=> 'https://example.test/drop'})}]}}
+await run('fromClipboard({launch:captureOrigin(capture)})')
+assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'link');assert.equal(clipboardReads,1);assert.equal(run('activeArrivals.size'),1)
+elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('activeArrivals.size'),0)
+console.log('PASS clipboard tap adds without editor, classifies URL, and undo immediately cancels the arrival')
+init();clipboardReads=0
+elements.capture.onpointerdown(quickEvent(elements.capture,77,742));advance(40)
+elements.capture.onpointermove(quickEvent(elements.capture,140,600));assert.equal(run('capturePull.drawn.x'),140);assert.equal(run('capturePull.drawn.y'),575)
+assert.equal(clipboardReads,0);assert.equal(noteCount(),4)
+advance(20);elements.capture.onpointermove(quickEvent(elements.capture,140,550))
+await elements.capture.onpointerup(quickEvent(elements.capture,140,550));elements.capture.onclick()
+assert.equal(clipboardReads,1);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'link')
+const placed=run('notes.at(-1)')
+assert.ok(placed.y<550-60-25-80,'upward flick carries momentum')
+console.log('PASS clipboard drag reads only after release, carries momentum into precise placement, and suppresses the synthetic click')
+init();clipboardReads=0
+elements.capture.onpointerdown(quickEvent(elements.capture,77,742));advance(30)
+elements.capture.onpointermove(quickEvent(elements.capture,137,742));await elements.capture.onpointerup(quickEvent(elements.capture,137,742));assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).spiked,true);assert.equal(clipboardReads,1)
+init();clipboardReads=0
+elements.capture.onpointerdown(quickEvent(elements.capture,77,742));elements.capture.onpointermove(quickEvent(elements.capture,77,580));elements.capture.onpointermove(quickEvent(elements.capture,77,742));await elements.capture.onpointerup(quickEvent(elements.capture,77,742));elements.capture.onclick()
+assert.equal(clipboardReads,0);assert.equal(noteCount(),4);assert.equal(run('capturePull'),null)
+elements.capture.onpointerdown(quickEvent(elements.capture,77,742));elements.capture.onpointermove(quickEvent(elements.capture,15,742));await elements.capture.onpointerup(quickEvent(elements.capture,15,742));assert.equal(clipboardReads,0);assert.equal(noteCount(),4)
+console.log('PASS clipboard right flick spikes; returning to the toolbar or swiping left never reads or adds')
+init();context.navigator.clipboard={read:async()=>{throw Error('permission denied')}}
+await run('fromClipboard({spiked:true,launch:captureOrigin(capture)})')
+assert.equal(elements.captureDialog.open,true);assert.equal(noteCount(),4)
+elements.captureText.value='許可なしでも追加';await elements.captureDialog.form.onsubmit({preventDefault(){}})
+assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).spiked,true);assert.equal(elements.captureDialog.open,false)
+console.log('PASS denied clipboard permission falls back to native paste and preserves the spike intent')
+init();reduced=true;nav.children[1].click();elements.quickText.value='動きを減らす';elements.quickSend.onclick();assert.equal(noteCount(),5);assert.equal(run('activeArrivals.size'),0);assert.equal(elements.quickComposer.hidden,false)
+console.log('PASS reduced-motion users still get continuous capture without an arrival animation')
+assert.equal(nav.children.length,5);assert.equal(nav.children[0],elements.capture);assert.deepEqual(nav.children.slice(1).map(b=>b.title),['メモを追加','画像を追加','リンクを追加','引用を追加']);console.log('PASS clipboard joins the four creation controls in the toolbar')
 elements.boardTools.click();assert.equal(elements.boardControls.classList.contains('is-open'),true);elements.boardTools.click();assert.equal(elements.boardControls.classList.contains('is-open'),false);console.log('PASS mobile board controls open and close from the compact button')
 
 init();c=card(0);const pinTarget=c.note;
@@ -381,9 +448,11 @@ console.log('PASS dragging a member out separates it; undo restores membership')
 run('toggleBundle(bundles[0])');
 head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
 down(head);move(head,320,200);up(head,320,200);assert.equal(moving.spiked,true);assert.equal(target.spiked,true);
-elements.tidy.click();assert.equal(noteCount(),2);assert.equal(run('bundles.length'),1);
-elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
-console.log('PASS spiking a bundle retains every member through cleanup; undo restores all cards');
+assert.equal(run('deleteBundle(bundles[0])'),false);assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
+elements.undo.click();assert.equal(moving.spiked,false);assert.equal(target.spiked,false);
+run('toggleBundle(bundles[0])');const deleteHead=elements.board.children.find(e=>e.children.some(c=>c.classList?.contains('bundle-delete')));deleteHead.children.find(c=>c.classList?.contains('bundle-delete')).click();
+assert.equal(noteCount(),2);assert.equal(run('bundles.length'),0);elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
+console.log('PASS protected bundles cannot be deleted; expanded bundle removal and undo preserve other cards');
 
 
 init();
@@ -454,7 +523,7 @@ console.log('PASS one action dissolves the entire open bundle without deleting o
 const api=require('../card-sharing.js')
 const rearIds=['backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
 const e2=Object.fromEntries([...ids,...rearIds].map(id=>[id,new El(id.endsWith('Dialog')||id==='guide'||id==='editor'?'dialog':'div')]))
-const main2=new El('main'),area2=new El('textarea'),nav2=new El('nav');main2.append(e2.board)
+const main2=new El('main'),area2=new El('textarea'),nav2=new El('nav');main2.append(e2.board);e2.quickComposer.hidden=true;nav2.append(e2.capture)
 const d2={querySelector:q=>({main:main2,textarea:area2,nav:nav2,...Object.fromEntries([...ids,...rearIds].map(id=>['#'+id,e2[id]]))})[q],createElement:t=>new El(t)}
 const shared=[],navi={share:async data=>{shared.push(data)},canShare:()=>true,clipboard:{writeText:async text=>shared.push({copied:text})}}
 const ctx2=vm.createContext({...e2,document:d2,location:{href:'https://local.test/shrike/'},navigator:navi,URL,File,AbortController,innerWidth:390,indexedDB:{open:()=>({})},

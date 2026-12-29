@@ -5,20 +5,21 @@ const paths={
  photo:'M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 7a1 1 0 1 0 .1 0',
  link:'M10 14l4-4 M8 11l-3 3a4 4 0 0 0 6 6l3-3 M16 13l3-3a4 4 0 0 0-6-6l-3 3',
  quote:'M4 5h6v7q0 6-6 7l4-7H4z M15 5h6v7q0 6-6 7l4-7h-4z'}
+const quickComposer=document.querySelector('#quickComposer'),quickText=document.querySelector('#quickText'),quickSend=document.querySelector('#quickSend')
 const labels={memo:'メモ',photo:'画像',link:'リンク',quote:'引用'}
 for(const type in labels){
  const btn=document.createElement('button')
  btn.innerHTML=icon(paths[type])
  btn.title=labels[type]+'を追加'
  btn.setAttribute('aria-label',btn.title)
- btn.onclick=()=>{if(!gesture)edit({type})}
+ btn.onclick=()=>{if(!gesture){if(type==='memo'&&quickComposer)openQuickComposer();else edit({type})}}
  document.querySelector('nav').append(btn)
 }
 capture.innerHTML=icon('M8 5h2a2 2 0 0 1 4 0h2v3H8z M8 6H5v15h14V6h-3')
 arrange.innerHTML=icon('M3 3h10v10H3z M16 3h5v6h-5z M16 12h5v9h-5z M3 16h10v5H3z')
 undo.innerHTML=icon('M9 5l-6 6 6 6 M3 11h11q7 0 7 8')
 help.innerHTML=icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 5 2q-2 1-2 3 M12 17h.1')
-help.onclick=()=>{if(gesture)return;stopBoardGlide();guide.showModal()}
+help.onclick=()=>{if(gesture)return;closeQuickComposer();stopBoardGlide();guide.showModal()}
 const toolsButton=document.querySelector('#boardTools'),toolsPanel=document.querySelector('#boardControls')
 if(toolsButton&&toolsPanel){
  toolsButton.innerHTML=icon('M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3')
@@ -42,7 +43,8 @@ const samples=[
 ].map(([type,x,y,r,text,extra],i)=>({type,x,y,r,text,extra,pin:['#bc5036','#426654','#b67927','#44636a','#bf5237','#53715d'][i],color:i===5?'peach':''}))
 let notes=[],deleted=[],db,X=0,Y=0,z=1,boardReady=false,cloudSync=null
 const syncDialog=document.querySelector('#cloudDialog')
-const tidy=document.querySelector('#tidy'),bundlesEnabled=!!tidy
+const bundlesEnabled=true
+const activeArrivals=new Map()
 let bundles=[]
 const copyBundles=()=>bundles.map(g=>({ids:[...g.ids],open:!!g.open}))
 function ensureBundleIds(){
@@ -244,27 +246,15 @@ function commitCollected(g){
  cleanBundles();render();return true
 }
 
-if(tidy){
- tidy.innerHTML=icon('M4 19h16 M7 16l9-12 3 2-9 12 M6 12l7 5 M4 18l3-5')
- tidy.onclick=async()=>{
-  if(gesture||!boardReady||tidy.disabled)return
-  if(cloudSync?.state.enabled){
-   try{
-    tidy.disabled=true
-    const health=await cloudSync.send(cloudSync.state.config,'/health')
-    if(!health.spikeProtection){statusText.textContent='クラウドを更新してから片付けてください';return}
-    await cloudSync.run()
-    if(cloudSync.inFlight||cloudSync.pendingCount||cloudSync.lastError){statusText.textContent='同期完了後に片付けてください';return}
-   }catch{statusText.textContent='同期を確認できません。片付けは保留しました';return}
-   finally{tidy.disabled=!notes.some(n=>!n.spiked)}
-   if(gesture)return
-  }
-  const removable=notes.filter(n=>!n.spiked)
-  if(!removable.length)return
-  if(!confirm('刺していない '+removable.length+' 枚を片付けますか？（取り消せます）'+(cloudSync?.state.config?'\n削除は同期先にも反映されます。':'')))return
-  remember({bulk:notes.slice(),bundles:copyBundles()})
-  notes=notes.filter(n=>n.spiked);cleanBundles();render();persist()
- }
+function deleteBundle(g){
+ if(gesture||!g||!bundles.includes(g))return false
+ const members=bundleNotes(g)
+ if(members.some(n=>n.spiked)){statusText.textContent='刺したカードを先に抜いてください';return false}
+ stopBoardGlide()
+ remember({bulk:notes.slice(),bundles:copyBundles()})
+ const ids=new Set(g.ids)
+ notes=notes.filter(n=>!ids.has(n.id));cleanBundles();render();persist()
+ return true
 }
 const sharing=window.ShrikeShare
 const backDialog=document.querySelector('#backDialog'),shareDialog=document.querySelector('#shareDialog')
@@ -517,6 +507,7 @@ function render(){
  for(const id of flippedCards)if(!notes.some(n=>n.id===id)||folded(notes.find(n=>n.id===id)))flippedCards.delete(id)
  for(const el of [...board.children])if(el.note)clearSettle(el)
  board.replaceChildren()
+ for(const [n,flight] of activeArrivals)if(!notes.includes(n)){flight.cancel();activeArrivals.delete(n)}
  notes.forEach(n=>{
   const el=document.createElement('article')
   el.note=n
@@ -593,6 +584,9 @@ function render(){
    btn.setAttribute('aria-label',btn.title+' '+group.ids.length+'枚')
    btn.onclick=e=>{e?.stopPropagation();if(!gesture)toggleBundle(bundleFor(n))}
    if(group.open){
+    const trash=controlButton('束を削除','M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7','bundle-delete',()=>deleteBundle(bundleFor(n)))
+    if(bundleNotes(group).some(n=>n.spiked)){trash.disabled=true;trash.title='刺したカードを抜いてから削除'}
+    el.append(trash)
     if(flipEnabled)el.append(controlButton('束を共有',shareGlyph,'bundle-share',()=>{const g=bundleFor(n);if(g)shareCards(bundleNotes(g))}))
     el.append(controlButton('束をばらす','M9 3H3v6 M3 3l7 7 M15 21h6v-6 M21 21l-7-7 M14 3h7v7 M21 3l-7 7 M3 14v7h7 M3 21l7-7','bundle-split',()=>unbundle(bundleFor(n))))
    }
@@ -606,16 +600,16 @@ function render(){
    installCorner(el)
    setFace(el,flippedCards.has(n.id))
   }
+  if(activeArrivals.has(n))el.classList.add('is-arriving')
   board.append(el)
  })
  undo.disabled=!deleted.length
  arrange.disabled=visibleCards().length<2
- if(tidy)tidy.disabled=!notes.some(n=>!n.spiked)
 }
 let current,picture,reading,editType,draftCitation,sizeEdited
 editor.onclose=()=>{reading=null;save.disabled=false}
 function edit(n,value='',image=''){
- stopBoardGlide()
+ closeQuickComposer();stopBoardGlide()
  current=n
  sizeEdited=false
  cardSize.value=String(Math.round((notes.includes(n)?noteSize(n):defaultCardSize(n.type))*100))
@@ -818,7 +812,8 @@ function tilt(i,type){
 }
 function viewportBox(){
  const reserve=innerWidth<=760?130:100
- return {l:(18-X)/z,t:(18-Y)/z,r:(main.clientWidth-18-X)/z,b:(Math.max(70,main.clientHeight-reserve)-Y)/z}
+ const bottom=quickComposer&&!quickComposer.hidden?Math.min(main.clientHeight-28,quickComposer.getBoundingClientRect().top-main.getBoundingClientRect().top-12):main.clientHeight-reserve
+ return {l:(18-X)/z,t:(18-Y)/z,r:(main.clientWidth-18-X)/z,b:(Math.max(70,bottom)-Y)/z}
 }
 function placeCard(card,occupied,spot){
  const m=cardMetrics(card),gap=16
@@ -853,12 +848,15 @@ function placeCard(card,occupied,spot){
  position(card,card.note)
  return best.b
 }
-function placeNewCards(items,spot){
+function placeNewCards(items,spot,exact=false){
  const cards=visibleCards()
  const added=new Set(items),occupied=cards.filter(c=>!added.has(c.note)).map(cardBounds)
  const placed=[]
  for(const c of cards.filter(c=>added.has(c.note))){
-  const bounds=placeCard(c,occupied,spot);occupied.push(bounds);placed.push(bounds)
+  let bounds
+  if(exact&&!placed.length){const m=cardMetrics(c);c.note.x=spot.x-m.w/2;c.note.y=spot.y-m.h/2;position(c,c.note);bounds=cardBounds(c)}
+  else bounds=placeCard(c,occupied,spot)
+  occupied.push(bounds);placed.push(bounds)
  }
  // Only pan if the new card's center is outside the useful screen area;
  // ordinary additions and precise drops should not jump the whole board.
@@ -869,14 +867,17 @@ function placeNewCards(items,spot){
   if(x!==X||y!==Y)animateView(x,y,z)
  }
 }
-function storeCapture(items,spot){
- const added=items.map((n,i)=>({...n,createdAt:n.createdAt||Date.now(),size:defaultCardSize(n.type),x:spot.x-130,y:spot.y-30,r:tilt(notes.length+i,n.type)}))
+function storeCapture(items,spot,options={}){
+ const added=items.map((n,i)=>({...n,spiked:options.spiked||n.spiked||undefined,createdAt:n.createdAt||Date.now(),size:defaultCardSize(n.type),x:spot.x-130,y:spot.y-30,r:tilt(notes.length+i,n.type)}))
  notes.push(...added)
  render()
- placeNewCards(added,spot)
+ placeNewCards(added,spot,options.exact)
+ if(options.undo)remember({added:added.map(n=>n.id)})
+ if(options.launch)for(const [i,n] of added.entries())launchArrival(n,options.launch,i)
  persist(items.some(n=>n.remote)?'外部画像のURLで保存':'✓ 保存済み')
+ return added
 }
-async function importCapture(content,spot){
+async function importCapture(content,spot,options={}){
  if(!boardReady){alert('ボードを読み込んでいます。少し待ってからもう一度お試しください。');return false}
  stopBoardGlide()
  try{
@@ -908,25 +909,26 @@ async function importCapture(content,spot){
    }else result.push(n)
   }
   if(!result.length)return false
-  storeCapture(result,spot)
+  storeCapture(result,spot,options)
   return true
  }catch(err){statusText.textContent='取り込み不可';alert(err.message||'取り込みに失敗しました');return false}
 }
-function openCapture(message){
+let captureFallbackOptions={}
+function openCapture(message,options={}){
+ captureFallbackOptions=options
  if(editor.open||guide.open)return
+ closeQuickComposer()
  // The fallback is an ordinary input so the system's long-press Paste remains available.
  captureMessage.textContent=message||'コピーした画像・文章・URLを貼り付けてください。'
  if(!captureDialog.open){captureText.value='';captureDialog.showModal()}
  captureText.focus()
 }
-async function fromClipboard(){
- if(editor.open||guide.open||captureDialog.open)return
- stopBoardGlide()
- try{
-  if(!navigator.clipboard?.read)throw Error('read unsupported')
+let clipboardBusy=false
+async function readClipboard(){
+ if(!navigator.clipboard)throw Error('read unsupported')
+ let html='',text='',uri='',files=[]
+ if(navigator.clipboard.read){
   const items=await navigator.clipboard.read()
-  const files=[]
-  let html='',text='',uri=''
   for(const item of items){
    const type=item.types.find(t=>/^image\//i.test(t))
    if(type){files.push(await item.getType(type));continue}
@@ -934,20 +936,31 @@ async function fromClipboard(){
    if(!text&&item.types.includes('text/plain'))text=await (await item.getType('text/plain')).text()
    if(!uri&&item.types.includes('text/uri-list'))uri=await (await item.getType('text/uri-list')).text()
   }
-  if(files.length||html||text||uri){
-   if(await importCapture({files,html,text,uri},swatchSpot()))return
-  }
-  openCapture('取り込みたい内容をここにペーストしてください。')
- }catch{openCapture('読み取りが許可されない場合は、入力欄を長押ししてペーストしてください。')}
+ }else if(navigator.clipboard.readText)text=await navigator.clipboard.readText()
+ else throw Error('read unsupported')
+ return {files,html,text,uri}
 }
-capture.onclick=fromClipboard
+async function fromClipboard(options={}){
+ if(editor.open||guide.open||captureDialog.open||gesture||clipboardBusy||!boardReady)return false
+ clipboardBusy=true;stopBoardGlide()
+ capture.classList.add('is-reading')
+ try{
+  const content=await readClipboard()
+  if(content.files.length||content.html||content.text||content.uri){
+   if(await importCapture(content,options.spot||swatchSpot(),{undo:true,...options}))return true
+  }
+  openCapture('取り込みたい内容をここにペーストしてください。',options)
+ }catch{openCapture('読み取りが許可されない場合は、入力欄を長押ししてペーストしてください。',options)}
+ finally{clipboardBusy=false;capture.classList.remove('is-reading')}
+ return false
+}
 captureCancel.onclick=()=>captureDialog.close()
 captureDialog.querySelector('form').onsubmit=async e=>{
  e.preventDefault()
- if(await importCapture({text:captureText.value},swatchSpot()))captureDialog.close()
+ if(await importCapture({text:captureText.value},captureFallbackOptions.spot||swatchSpot(),{undo:true,...captureFallbackOptions}))captureDialog.close()
 }
 document.onpaste=async e=>{
- if(guide.open||syncDialog?.open)return
+ if(guide.open||syncDialog?.open||(quickComposer&&!quickComposer.hidden&&e.target===quickText))return
  const content=transferContent(e.clipboardData)
  if(editor.open){
   // Editing an existing card retains native text paste.
@@ -956,7 +969,8 @@ document.onpaste=async e=>{
  }
  if(!content.files.length&&!content.html&&!content.text&&!content.uri)return
  e.preventDefault()
- if(await importCapture(content,swatchSpot())&&captureDialog.open)captureDialog.close()
+ const options=captureDialog.open?captureFallbackOptions:{}
+ if(await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})&&captureDialog.open)captureDialog.close()
 }
 function acceptsDrag(data){
  return Array.from(data?.types||[]).some(t=>['Files','text/html','text/plain','text/uri-list'].includes(t))
@@ -1040,7 +1054,7 @@ undo.onclick=()=>{
  const entry=deleted.pop()
  if(!entry)return
  if(entry.bundles)bundles=entry.bundles
- if(entry.bulk){
+ if(entry.added){const ids=new Set(entry.added);notes=notes.filter(n=>!ids.has(n.id));cleanBundles()}else if(entry.bulk){
   const byId=new Map(notes.map(n=>[n.id,n]));notes=[...entry.bulk.map(n=>byId.get(n.id)||n),...notes.filter(n=>!entry.bulk.some(v=>v.id===n.id))]
  }else if(entry.pins){for(const p of entry.pins)if(notes.includes(p.note))p.note.spiked=p.spiked}
  else if(entry.backs){for(const b of entry.backs)if(notes.includes(b.note)){b.note.backSource=b.source;b.note.backText=b.text}}
@@ -1615,7 +1629,7 @@ function settleSwipe(g,commit=false){
  p.track=track;p.trackOpacity=Number(track.style.opacity)||0;p.owner=null
  const done=()=>{
   track.remove();p.track=null
-  if(remove){clearFlex(p);window.ArchiveMesh?.drop(card);card.remove();if(tidy)tidy.disabled=!notes.some(n=>!n.spiked)}
+  if(remove){clearFlex(p);window.ArchiveMesh?.drop(card);card.remove()}
   else card.classList.remove('is-settling')
  }
  aimPaper(p,target,remove?'peel':'return',{minX:remove?undefined:n.x-(g.threshold+18)/z,done})
@@ -1746,7 +1760,7 @@ main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
- if(e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ if(capturePull||composePull||e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
  if(gesture?.mode==='hold'&&points.size===1&&!points.has(e.pointerId)){
   if(gesture.collectTap)return
   const candidate=e.target.closest('article:not(.is-deleting)')
@@ -1938,6 +1952,243 @@ main.onwheel=e=>{
  zoom(Math.exp(-delta*.002),e.clientX-rect.left,e.clientY-rect.top)
  clearTimeout(timer);timer=setTimeout(persist,200)
 }
+// Quick capture: screen-space paper under the finger, then an independent
+// flight to real board coordinates. No clipboard surveillance in the background.
+let capturePull=null,composePull=null,ignoreClipboardClick=false,ignoreComposeClick=false
+const quickMotion={detach:12,returnRadius:26,side:48,up:34,throwTime:.105,maxThrow:122}
+function captureOrigin(el){
+ const r=el.getBoundingClientRect()
+ return {x:r.left+(r.width||el.offsetWidth||44)/2,y:r.top+(r.height||el.offsetHeight||44)/2,vx:0,vy:0,scale:.58,angle:0}
+}
+function quickGhost(note){
+ const ghost=document.createElement('div')
+ ghost.className='paper-piece capture-flight '+(note?.type||'memo')
+ ghost.setAttribute('aria-hidden','true')
+ if(note?.type==='photo'){
+  const img=document.createElement('img');img.src=note.extra;img.alt='';img.draggable=false;img.referrerPolicy='no-referrer'
+  if(note.aspect)img.style.aspectRatio=String(note.aspect)
+  ghost.append(img)
+  if(note.text){const cap=document.createElement('div');cap.className='photo-caption';cap.textContent=note.text;ghost.append(cap)}
+ }else{
+  const text=document.createElement('div')
+  text.className=note?.type==='quote'?'quote-text':'memo-body'
+  text.textContent=note?.type==='link'?(note.extra||note.text):note?.text||'貼り付け'
+  ghost.append(text)
+  if(note?.type==='quote'&&note.extra){const source=document.createElement('em');source.textContent='— '+note.extra;ghost.append(source)}
+  if(note?.type==='link'){const source=document.createElement('small');source.textContent=httpURL(note.text)?new URL(note.text).hostname:'';ghost.append(source)}
+ }
+ document.body?.append(ghost)
+ return ghost
+}
+function paintQuick(ghost,x,y,scale,angle,flex=0){
+ ghost.style.transform='translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%) rotate('+angle+'deg) scale('+scale+') perspective(700px) rotateX('+flex+'deg)'
+}
+function arrivalTarget(n){
+ const card=[...board.children].find(el=>el.note===n)
+ if(!card)return null
+ const rect=main.getBoundingClientRect()
+ return {card,x:rect.left+X+(n.x+card.offsetWidth/2)*z,y:rect.top+Y+(n.y+card.offsetHeight/2)*z,scale:noteSize(n)*z,angle:n.r||0}
+}
+function launchArrival(n,origin,index=0){
+ const target=arrivalTarget(n)
+ if(!target||!document.body||reducedMotion())return
+ const ghost=quickGhost(n),material=materials[n.type]||materials.memo
+ // Same paper dimensions at the destination. Oversized contents remain
+ // clipped only during the brief flight, never in the saved card.
+ ghost.style.width=target.card.offsetWidth+'px'
+ ghost.style.height=target.card.offsetHeight+'px'
+ const start={...origin,x:origin.x+index*6,y:origin.y-index*5}
+ const distance=Math.hypot(start.x-target.x,start.y-target.y)
+ const duration=clamp(150+distance*.30+material.mass*17,175,320)
+ const angle=start.angle||0,scale=start.scale||.58
+ let elapsed=0,job
+ function cancel(){
+  ghost.remove();if(job)motionEngine.remove(job)
+  activeArrivals.delete(n)
+  const current=arrivalTarget(n)?.card
+  current?.classList.remove('is-arriving')
+ }
+ activeArrivals.set(n,{cancel})
+ target.card.classList.add('is-arriving')
+ paintQuick(ghost,start.x,start.y,scale,angle)
+ job=(dt,_t,real)=>{
+  const end=arrivalTarget(n);if(!end){cancel();return false}
+  elapsed+=Math.max(dt,real||0)
+  const t=clamp(elapsed/duration,0,1),u=1-t
+  // A cubic release carries a bounded part of the actual fingertip velocity.
+  const mix=1-u*u*u
+  const impulse=t*u*u*(duration/1000)
+  const maxImpulse=Math.min(90,distance*.5+28)
+  const vx=clamp(start.vx||0,-1800,1800),vy=clamp(start.vy||0,-1800,1800)
+  const x=start.x+(end.x-start.x)*mix+clamp(vx*impulse,-maxImpulse,maxImpulse)
+  const y=start.y+(end.y-start.y)*mix+clamp(vy*impulse,-maxImpulse,maxImpulse)-Math.sin(Math.PI*t)*Math.min(13,distance*.025)
+  const lean=Math.sin(Math.PI*t)*material.sway*(vx<0?-1:1)
+  const flex=Math.sin(Math.PI*t)*material.flex*.75
+  paintQuick(ghost,x,y,scale+(end.scale-scale)*mix,angle+(end.angle-angle)*mix+lean,flex)
+  if(t>=1){
+   cancel()
+   // The familiar material solver handles the last short settling phase.
+   const card=end.card,p=paperFor(card)
+   if(material.flex>0&&!n.spiked){p.b=material.flex*.30;p.my=material.meshFlex*.23;p.vb=-material.flex*7;drawPaper(p);aimPaper(p,restingPaper(card),'land')}
+   return false
+  }
+  return true
+ }
+ motionEngine.add(job)
+}
+function beginPull(e,el){
+ const origin=captureOrigin(el),p={id:e.pointerId,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,time:e.timeStamp||0,history:[],origin,detached:false,ghost:null}
+ p.history.push({x:p.x,y:p.y,t:p.time})
+ try{el.setPointerCapture(e.pointerId)}catch{}
+ return p
+}
+function samplePull(p,e){
+ p.x=e.clientX;p.y=e.clientY;p.time=e.timeStamp||0
+ p.history.push({x:p.x,y:p.y,t:p.time})
+ while(p.history.length>1&&p.time-p.history[0].t>100)p.history.shift()
+ if(p.history.length>8)p.history.shift()
+ const first=p.history[0],seconds=Math.max(.012,(p.time-first.t)/1000)
+ const velocity={vx:clamp((p.x-first.x)/seconds,-2100,2100),vy:clamp((p.y-first.y)/seconds,-2100,2100)}
+ p.velocity=velocity
+ return velocity
+}
+function followPull(p,e,n){
+ const velocity=samplePull(p,e),dx=p.x-p.sx,dy=p.y-p.sy,dist=Math.hypot(dx,dy)
+ if(dist>=quickMotion.detach&&!p.detached){
+  p.detached=true;p.ghost=quickGhost(n)
+ }
+ if(!p.detached)return
+ // Breakaway is spatial, never a delayed translation. Once detached, the
+ // contact is exact even if the paper has a heavier physical character.
+ const material=materials[n?.type]||materials.memo
+ const angle=reducedMotion()?0:clamp(velocity.vx/480,-material.sway*2,material.sway*2)
+ const reveal=clamp((dist-quickMotion.detach)/25,0,1),scale=.23+.35*reveal
+ p.drawn={x:p.x,y:p.y-25,scale,angle,vx:velocity.vx,vy:velocity.vy}
+ p.ghost.style.opacity=String(.48+.52*reveal)
+ paintQuick(p.ghost,p.drawn.x,p.drawn.y,p.drawn.scale,angle,reducedMotion()?0:clamp(-velocity.vy/900,-material.flex,material.flex))
+ p.ghost.classList.toggle('is-spike-ready',pullAction(p)==='spike')
+}
+function pullAction(p){
+ const dx=p.x-p.sx,dy=p.y-p.sy
+ if(!p.detached||Math.hypot(dx,dy)<quickMotion.returnRadius)return 'cancel'
+ if(Math.abs(dx)>Math.abs(dy)*1.28&&Math.abs(dx)>=quickMotion.side)return dx>0?'spike':'cancel'
+ return dy< -quickMotion.up?'drop':'cancel'
+}
+function discardPull(p){p?.ghost?.remove()}
+function returnPull(p){
+ if(!p?.ghost||!p.drawn||reducedMotion()){discardPull(p);return}
+ const ghost=p.ghost,start=p.drawn,origin=p.origin
+ let time=0
+ const job=(dt,_t,elapsed)=>{
+  time+=Math.max(dt,elapsed||0)
+  const t=clamp(time/122,0,1),a=1-Math.pow(1-t,3)
+  paintQuick(ghost,start.x+(origin.x-start.x)*a,start.y+(origin.y-start.y)*a,start.scale*(1-.75*a),start.angle*(1-a))
+  ghost.style.opacity=String(Math.max(0,1-a))
+  if(t>=1){ghost.remove();return false}
+  return true
+ }
+ motionEngine.add(job)
+}
+function projectedDrop(p){
+ const rect=main.getBoundingClientRect(),v=p.velocity||{vx:0,vy:0}
+ const dx=clamp(v.vx*quickMotion.throwTime,-quickMotion.maxThrow,quickMotion.maxThrow)
+ const dy=clamp(v.vy*quickMotion.throwTime,-quickMotion.maxThrow,quickMotion.maxThrow)
+ const x=clamp(p.x+dx,rect.left+24,rect.left+main.clientWidth-24)
+ const y=clamp(p.y-25+dy,rect.top+24,rect.top+main.clientHeight-(innerWidth<=760?130:100))
+ return swatchSpot(x,y)
+}
+capture.oncontextmenu=e=>e.preventDefault()
+capture.onpointerdown=e=>{
+ if(e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||captureDialog.open||!boardReady)return
+ ignoreClipboardClick=false
+ capturePull=beginPull(e,capture)
+}
+capture.onpointermove=e=>{if(capturePull?.id===e.pointerId)followPull(capturePull,e)}
+capture.onpointerup=e=>{
+ const p=capturePull;if(!p||p.id!==e.pointerId)return
+ capturePull=null;followPull(p,e)
+ const action=pullAction(p)
+ if(p.detached)ignoreClipboardClick=true
+ if(action==='drop'||action==='spike'){
+  // iOS activates clipboard access on the trusted release, not on resume.
+  // The sheet can follow the finger beforehand without reading its content.
+  const drop=action==='drop'
+  return fromClipboard({spot:drop?projectedDrop(p):swatchSpot(),exact:drop,spiked:action==='spike',launch:p.drawn||p.origin}).finally(()=>discardPull(p))
+ }else returnPull(p)
+}
+capture.onpointercancel=capture.onlostpointercapture=e=>{
+ if(capturePull?.id!==e.pointerId)return
+ ignoreClipboardClick=true;returnPull(capturePull);capturePull=null
+}
+capture.onclick=()=>{
+ if(ignoreClipboardClick){ignoreClipboardClick=false;return}
+ fromClipboard({launch:captureOrigin(capture)})
+}
+function adjustQuickViewport(){
+ if(!quickComposer||quickComposer.hidden)return
+ const viewport=window.visualViewport
+ // Fixed accessory follows the visual viewport without zooming the board.
+ const inset=viewport?Math.max(0,(window.innerHeight||0)-viewport.height-viewport.offsetTop):0
+ quickComposer.style.setProperty('--keyboard-inset',inset+'px')
+}
+function closeQuickComposer(){
+ if(!quickComposer||quickComposer.hidden)return
+ discardPull(composePull);composePull=null
+ quickComposer.hidden=true
+ document.body?.classList.remove('is-quick-composing')
+ quickText.blur?.()
+}
+function openQuickComposer(){
+ if(!quickComposer||!boardReady||gesture||editor.open||guide.open||captureDialog.open)return
+ stopBoardGlide()
+ quickComposer.hidden=false
+ document.body?.classList.add('is-quick-composing')
+ adjustQuickViewport()
+ quickText.focus()
+}
+function sendQuick({spiked=false,launch=null}={}){
+ if(!quickComposer||quickComposer.hidden||!boardReady)return false
+ const text=quickText.value.trim()
+ if(!text){closeQuickComposer();return false}
+ const origin=launch||captureOrigin(quickSend)
+ // Save before animating and reuse the same actual input element, preserving
+ // keyboard focus, IME state and consecutive additions.
+ const r=main.getBoundingClientRect(),cr=quickComposer.getBoundingClientRect()
+ const y=Math.max(r.top+28,Math.min(r.top+main.clientHeight*.36,cr.top-40)+clamp((origin.vy||0)*.075,-100,25))
+ const x=clamp(r.left+main.clientWidth*.5+clamp((origin.vx||0)*.08,-100,100),r.left+24,r.left+main.clientWidth-24)
+ const spot=swatchSpot(x,y)
+ storeCapture([{type:'memo',text,extra:''}],spot,{undo:true,spiked,launch:origin})
+ quickText.value='';quickText.style.height=''
+ quickText.focus()
+ return true
+}
+if(quickComposer&&quickText&&quickSend){
+ quickSend.innerHTML=icon('M12 20V4 M5 11l7-7 7 7')
+ quickText.oninput=()=>{quickText.style.height='auto';quickText.style.height=Math.min(106,Math.max(44,quickText.scrollHeight||44))+'px'}
+ quickText.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Escape'){e.preventDefault();closeQuickComposer()}else if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();sendQuick()}}
+ quickSend.onpointerdown=e=>{
+  if(e.button!==0||composePull)return
+  e.preventDefault();ignoreComposeClick=false
+  composePull=beginPull(e,quickSend)
+ }
+ quickSend.onpointermove=e=>{if(composePull?.id===e.pointerId)followPull(composePull,e,{type:'memo',text:quickText.value.trim()||' '})}
+ quickSend.onpointerup=e=>{
+  const p=composePull;if(!p||p.id!==e.pointerId)return
+  e.preventDefault();composePull=null;followPull(p,e,{type:'memo',text:quickText.value.trim()||' '})
+  const action=pullAction(p)
+  ignoreComposeClick=true
+  if(!p.detached||action==='drop'||action==='spike'){discardPull(p);sendQuick({spiked:action==='spike',launch:p.drawn||p.origin})}else returnPull(p)
+ }
+ quickSend.onpointercancel=quickSend.onlostpointercapture=e=>{
+  if(composePull?.id!==e.pointerId)return
+  ignoreComposeClick=true;returnPull(composePull);composePull=null
+ }
+ quickSend.onclick=()=>{if(ignoreComposeClick){ignoreComposeClick=false;return}sendQuick()}
+ window.visualViewport?.addEventListener('resize',adjustQuickViewport)
+ window.visualViewport?.addEventListener('scroll',adjustQuickViewport)
+ window.addEventListener?.('resize',adjustQuickViewport)
+}
+
 // Cloud synchronization is opt-in and does not alter gesture recognition.
 if(window.ShrikeCloud&&syncDialog){
  const $=id=>document.getElementById(id)
@@ -1946,7 +2197,7 @@ if(window.ShrikeCloud&&syncDialog){
  cloudSync=new window.ShrikeCloud.Sync({
   notes:()=>notes,
   clearDemo:()=>{notes=[];deleted=[];render()},
-  busy:()=>!boardReady||!!gesture||!!coastFrame||editor.open||captureDialog.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
+  busy:()=>!boardReady||!!gesture||!!capturePull||!!composePull||clipboardBusy||!!coastFrame||editor.open||captureDialog.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
   online:()=>navigator.onLine!==false,
   persist:()=>persist(),
   status:showStatus,
