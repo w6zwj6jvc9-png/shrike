@@ -272,10 +272,15 @@ function followSwipe(g,p){
  const dx=Math.max(0,g.start.x-p.x)
  const dy=clamp((p.y-g.start.y)*.12,-16,16)
  g.distance=dx
+ // Follow the finger exactly until the delete threshold, then add a
+ // soft stop. The paper cannot be pulled more than 18 screen px past it.
+ const extra=Math.max(0,dx-g.threshold)
+ const displayed=Math.min(dx,g.threshold)+18*(1-Math.exp(-extra/18))
+ g.displayDistance=displayed
  const progress=dx/g.threshold
- const angle=-Math.min(4,progress*2.2)
- g.card.style.transform=noteTransform(g.card.note,-dx/z,dy/z,angle)
- g.track.style.opacity=String(clamp(dx/18,0,1))
+ const angle=-Math.min(4,displayed/g.threshold*2.2)
+ g.card.style.transform=noteTransform(g.card.note,-displayed/z,dy/z,angle)
+ g.track.style.opacity=String(clamp(displayed/18,0,1))
  g.track.classList.toggle('is-armed',progress>=1)
 }
 function settleSwipe(g,commit=false){
@@ -284,7 +289,7 @@ function settleSwipe(g,commit=false){
  const from=card.style.transform
  const remove=commit&&forgetNote(card.note)
  const to=remove
-  ?noteTransform(card.note,-(g.distance+Math.max(72,card.offsetWidth*z*.65))/z,-14/z,-7)
+  ?noteTransform(card.note,-(g.displayDistance+clamp(card.offsetWidth*z*.25,46,100))/z,-14/z,-7)
   :noteTransform(card.note)
  card.classList.remove('is-swiping')
  card.classList.add(remove?'is-deleting':'is-settling')

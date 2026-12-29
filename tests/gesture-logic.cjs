@@ -60,3 +60,19 @@ init(.1);c=card(0);swipe(c,43);assert.equal(noteCount(),3);init(3);swipe(card(0)
 init();c=card(0);down(c);up(c,200,200);elements.removeNote.click();assert.equal(noteCount(),3);elements.undo.click();assert.equal(noteCount(),4);console.log('PASS editor delete and undo still work')
 init();down(main);move(main,170,220);up(main,170,220);assert.equal(run('X'),-30);assert.equal(run('Y'),20);assert.equal(noteCount(),4);console.log('PASS background pan still works')
 init();c=card(0);down(c);advance(260);up(c,200,200);assert.equal(elements.editor.open,false);assert.equal(noteCount(),4);console.log('PASS long press without drag does not edit/delete')
+
+init();c=card(0);down(c);move(c,195,200);advance(10);move(c,-10000,200);
+assert.ok(run('gesture.displayDistance<=gesture.threshold+18'));
+assert.ok(run('gesture.displayDistance>gesture.threshold'));
+assert.ok(run('gesture.distance>gesture.displayDistance'));
+assert.equal(c.style.transform,run('noteTransform(gesture.card.note,-gesture.displayDistance/z,0,-Math.min(4,gesture.displayDistance/gesture.threshold*2.2))'));
+up(c,-10000,200);
+assert.ok(animations[0].frames[1].transform.includes('translate('));
+const endX=Number(animations[0].frames[1].transform.match(/translate\(([-.0-9]+)px/)[1]);
+assert.ok(Math.abs(endX-c.note.x)<220);
+finishAnimations();assert.equal(noteCount(),3);
+console.log('PASS extreme swipe is visually bounded and still deletes on release')
+init();c=card(0);down(c);move(c,-10000,200);assert.ok(track().classList.contains('is-armed'));move(c,191,200);assert.ok(!track().classList.contains('is-armed'));up(c,191,200);finishAnimations();assert.equal(noteCount(),4);
+console.log('PASS return from the swipe limit cancels deletion')
+for(const zoom of [.1,.5,1,3]){init(zoom);c=card(0);down(c);move(c,-1200,200);assert.ok(run('gesture.displayDistance<=gesture.threshold+18'));cancel(c,-1200,200);finishAnimations();assert.equal(noteCount(),4)}
+console.log('PASS physical swipe limit is stable across zoom levels')
