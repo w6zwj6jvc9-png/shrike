@@ -788,10 +788,10 @@ const motionEngine={
 // and stiffnesses, not changes to the gesture thresholds or saved geometry.
 const materials={
  // Noticeable even during a short direct swipe, not just after release.
- memo:{mass:1,hardness:1,press:.982,lift:1.045,drift:6,sway:2.0,flex:2.6,swipeAngle:3.4,swipeFlex:2.0,swipeScale:.995,exitAngle:7,exitRise:14,exitFlex:2.2,exitScale:.98},
- photo:{mass:2.05,hardness:2.2,press:.997,lift:1.020,drift:10,sway:.30,flex:0,swipeAngle:.65,swipeFlex:0,swipeScale:1,exitAngle:1.6,exitRise:3,exitFlex:0,exitScale:1},
- quote:{mass:.44,hardness:.53,press:.962,lift:1.064,drift:3,sway:4.3,flex:6.8,swipeAngle:6.4,swipeFlex:6.8,swipeScale:.976,exitAngle:13,exitRise:27,exitFlex:7.5,exitScale:.955},
- link:{mass:.77,hardness:1.8,press:.993,lift:1.032,drift:5,sway:2.5,flex:0,swipeAngle:5.4,swipeFlex:0,swipeScale:1,exitAngle:10,exitRise:13,exitFlex:0,exitScale:.99}
+ memo:{meshFlex:.51,meshMass:.29,mass:1,hardness:1,press:.982,lift:1.027,drift:6,sway:2.0,flex:2.6,swipeAngle:3.4,swipeFlex:2.0,swipeScale:.995,exitAngle:7,exitRise:14,exitFlex:2.2,exitScale:.98},
+ photo:{meshFlex:.03,meshMass:.96,mass:2.05,hardness:2.2,press:.997,lift:1.012,drift:10,sway:.30,flex:0,swipeAngle:.65,swipeFlex:0,swipeScale:1,exitAngle:1.6,exitRise:3,exitFlex:0,exitScale:1},
+ quote:{meshFlex:.96,meshMass:.11,mass:.44,hardness:.53,press:.962,lift:1.029,drift:3,sway:4.3,flex:6.8,swipeAngle:6.4,swipeFlex:6.8,swipeScale:.976,exitAngle:13,exitRise:27,exitFlex:7.5,exitScale:.955},
+ link:{meshFlex:.12,meshMass:.61,mass:.77,hardness:1.8,press:.993,lift:1.023,drift:5,sway:2.5,flex:0,swipeAngle:5.4,swipeFlex:0,swipeScale:1,exitAngle:10,exitRise:13,exitFlex:0,exitScale:.99}
 }
 function materialFor(note){return materials[note.type]||materials.memo}
 const springProfiles={
@@ -878,13 +878,13 @@ function pair(){
 function paperFor(card){
  if(!card._paper){
   const n=card.note
-  card._paper={card,w:card.offsetWidth,h:card.offsetHeight,x:n.x,y:n.y,r:n.r||0,a:1,s:1,b:0,vx:0,vy:0,vr:0,va:0,vs:0,vb:0,job:null,kind:'static'}
+  card._paper={card,w:card.offsetWidth,h:card.offsetHeight,x:n.x,y:n.y,r:n.r||0,a:1,s:1,b:0,mx:0,my:0,vmx:0,vmy:0,mdx:0,mdy:0,vx:0,vy:0,vr:0,va:0,vs:0,vb:0,job:null,kind:'static'}
  }
  return card._paper
 }
 function restingPaper(card){
  const n=card.note
- return {x:n.x,y:n.y,r:n.r||0,a:1,s:1,b:0}
+ return {x:n.x,y:n.y,r:n.r||0,a:1,s:1,b:0,mx:0,my:0}
 }
 // Transform around the point being held, while still saving the original
 // card's centre-based layout. At rest this correction is exactly zero.
@@ -907,6 +907,7 @@ function grabAnchor(p,point){
  p.x+=old.x-next.x;p.y+=old.y-next.y
 }
 function clearFlex(p){
+ window.ArchiveMesh?.clear(p.card)
  if(!p.flexLayer)return
  p.flexLayer.remove();p.flexLayer=null;p.pieces=null
  p.card.classList.remove('is-flexing')
@@ -918,7 +919,7 @@ function paperCurve(u,anchor,amount,width){
  return {x:u*width-q*Math.abs(d)*Math.abs(amount)*width*.0025,
   y:amount*width*.01*d*d}
 }
-function drawFlex(p){
+function drawLegacyFlex(p){
  const card=p.card,n=card.note
  if(reducedMotion()||!['memo','quote'].includes(n.type)||Math.abs(p.b)<.025){clearFlex(p);return}
  const w=p.w,h=p.h,a=p.anchor?.x??.5
@@ -951,6 +952,26 @@ function drawFlex(p){
   slice.style.transform='matrix('+[sx,sy,0,1,left.x-sx*x0,left.y-sy*x0].join(',')+')'
  }
 }
+function drawFlex(p){
+ const card=p.card,m=materialFor(card.note),mesh=window.ArchiveMesh
+ const held=p.kind==='held'&&!!p.owner
+ const lift=Math.max(0,(p.s-1)/.0011)
+ const priority=held||card.classList.contains('is-swiping')?2:1
+ card.style.setProperty('--lift-depth',lift.toFixed(2)+'px')
+ card.style.setProperty('--lift-shadow-x',(lift*.28).toFixed(2)+'px')
+ card.style.setProperty('--lift-shadow-y',(3+lift*.49).toFixed(2)+'px')
+ card.style.setProperty('--lift-shadow-blur',(3+lift*.19).toFixed(2)+'px')
+ card.style.setProperty('--lift-shadow-alpha',String(Math.min(.30,lift*.013)))
+ if(mesh&&!reducedMotion()&&card.note.type!=='photo'){
+  const bend=Math.hypot(p.mx||0,p.my||0)
+  if(held||bend*m.meshFlex>.012||lift>.6){
+   if(p.flexLayer)clearFlex(p)
+   const result=mesh.draw(p,m.meshFlex,lift,priority)
+   if(result==='drawn'||result==='busy')return
+  }else{clearFlex(p);return}
+ }
+ drawLegacyFlex(p)
+}
 function drawPaper(p){
  const {card}=p,n=card.note,c=pivotCorrection(p)
  card.style.transform=noteTransform(n,p.x-n.x+c.x,p.y-n.y+c.y,p.r-(n.r||0),p.s)
@@ -960,23 +981,23 @@ function drawPaper(p){
  if(p.track&&p.kind==='return')p.track.style.opacity=String(clamp(Math.abs(p.x-n.x)*z/18,0,1))
  if(p.track&&p.kind==='peel')p.track.style.opacity=String(Math.min(p.trackOpacity||1,clamp(p.a,0,1)))
 }
-function zeroPaperVelocity(p){p.vx=p.vy=p.vr=p.va=p.vs=p.vb=0}
+function zeroPaperVelocity(p){p.vx=p.vy=p.vr=p.va=p.vs=p.vb=p.vmx=p.vmy=0}
 function atPaperRest(p){
  const t=p.target
- return (!p.owner||Math.abs(p.drive||0)<.025)&&Math.hypot(p.x-t.x,p.y-t.y)*z<.45&&Math.hypot(p.vx,p.vy)*z<7&&
+ return (!(p.kind==='held'&&p.owner))&&(!p.owner||Math.abs(p.drive||0)<.025)&&Math.hypot((p.mx||0)-(t.mx||0),(p.my||0)-(t.my||0))<.025&&Math.hypot(p.x-t.x,p.y-t.y)*z<.45&&Math.hypot(p.vx,p.vy)*z<7&&
   Math.abs(p.r-t.r)<.08&&Math.abs(p.vr)<2&&Math.abs(p.b-t.b)<.08&&Math.abs(p.vb)<2&&Math.abs(p.a-t.a)<.008&&Math.abs(p.va)<.08&&Math.abs(p.s-t.s)<.001&&Math.abs(p.vs)<.015
 }
 function finishPaper(p){
  if(p.job)motionEngine.remove(p.job)
  p.job=null
  Object.assign(p,p.target)
- p.drive=0
+ p.drive=0;p.mdx=p.mdy=0;p.mx=p.target.mx||0;p.my=p.target.my||0
  zeroPaperVelocity(p);drawPaper(p)
  const done=p.done;p.done=null
  if(done)done()
 }
 function aimPaper(p,target,profile,options={}){
- p.target={b:0,...target};p.kind=profile;p.profile=springProfiles[profile]
+ p.target={b:0,mx:0,my:0,...target};p.kind=profile;p.profile=springProfiles[profile]
  p.maxLag=options.maxLag;p.minX=options.minX;p.done=options.done||null
  if(reducedMotion()||atPaperRest(p)){finishPaper(p);return}
  if(p.job)return // retarget the existing spring, keeping its position and velocity
@@ -1000,6 +1021,16 @@ function aimPaper(p,target,profile,options={}){
   p.drive=lean*Math.exp(-dt/64)
   springStep(p,'r',t.r-lean*m.sway,k*shape,d*Math.sqrt(shape),dt)
   springStep(p,'b',t.b-lean*m.flex,k*shape,d*Math.sqrt(shape),dt)
+  // The laboratory's two-dimensional bending signal is independent of the
+  // existing translation/rotation springs. All positions remain touch-exact.
+  const holding=p.kind==='held'&&!!p.owner,anchor=p.anchor||{x:.5,y:.5}
+  let mx=holding?(anchor.x-.5)*.96+(p.mdx||0):t.mx||0
+  let my=holding?(anchor.y-.5)*.96+(p.mdy||0):t.my||0
+  const mag=Math.hypot(mx,my);if(mag>1.9){mx*=1.9/mag;my*=1.9/mag}
+  const meshDecay=Math.exp(-dt/65)
+  p.mdx=(p.mdx||0)*meshDecay;p.mdy=(p.mdy||0)*meshDecay
+  springStep(p,'mx',mx,210-m.meshMass*70,20-m.meshMass*5,dt)
+  springStep(p,'my',my,210-m.meshMass*70,20-m.meshMass*5,dt)
   springStep(p,'s',t.s,k*shape,d*Math.sqrt(shape),dt)
   springStep(p,'a',t.a,k,d,dt)
   p.a=clamp(p.a,0,1);p.s=clamp(p.s,.94,1.07);p.b=clamp(p.b,-8.5,8.5)
@@ -1020,6 +1051,8 @@ function clearSettle(card){
   p.job=null;p.done=null;p.owner=null
   p.track?.remove();p.track=null
   zeroPaperVelocity(p)
+  p.mdx=p.mdy=p.lastMeshVX=p.lastMeshVY=0
+  window.ArchiveMesh?.drop(card)
  }
  card.classList.remove('is-settling','is-swiping','is-lifted','is-pressed')
 }
@@ -1082,6 +1115,7 @@ function followSwipe(g,p){
  paper.y=n.y+dy/z+(initial.y-n.y)*blend
  paper.r=(n.r||0)+angle+(initial.r-(n.r||0))*blend
  paper.b=clamp((initial.b||0)*blend-progress*m.swipeFlex,-8.5,8.5)
+ paper.mx=-progress*1.45;paper.my=clamp(dy/16,-.6,.6)
  paper.a=1
  paper.s=(g.swipeStartScale??1)+(1-(g.swipeStartScale??1))*clamp(dx/18,0,1)+(m.swipeScale-1)*Math.min(progress,1)
  // At the resistance limit the displayed paper has less velocity than the
@@ -1101,14 +1135,14 @@ function settleSwipe(g,commit=false){
  const remove=commit&&forgetNote(n)
  const target=remove?{
   x:n.x-(g.displayDistance+clamp(card.offsetWidth*z*noteSize(n)*.25,46,100))/z,
-  y:n.y-m.exitRise/z,r:(n.r||0)-m.exitAngle,a:0,s:m.exitScale,b:-m.exitFlex
+  y:n.y-m.exitRise/z,r:(n.r||0)-m.exitAngle,a:0,s:m.exitScale,b:-m.exitFlex,mx:-1.35,my:.35
  }:restingPaper(card)
  card.classList.remove('is-swiping','is-pressed')
  card.classList.add(remove?'is-deleting':'is-settling')
  p.track=track;p.trackOpacity=Number(track.style.opacity)||0;p.owner=null
  const done=()=>{
   track.remove();p.track=null
-  if(remove)card.remove()
+  if(remove){clearFlex(p);window.ArchiveMesh?.drop(card);card.remove()}
   else card.classList.remove('is-settling')
  }
  aimPaper(p,target,remove?'peel':'return',{minX:remove?undefined:n.x-(g.threshold+18)/z,done})
@@ -1118,6 +1152,7 @@ function lift(g){
  g.mode='hold';g.holdOrigin=[...points.values()][0]
  const p=paperFor(g.card)
  g.visualX=p.x;g.visualY=p.y
+ p.owner=g
  g.card.classList.remove('is-pressed')
  g.card.classList.add('is-lifted')
  aimPaper(p,{x:p.x,y:p.y,r:p.r,a:1,s:materialFor(g.card.note).lift},'held')
@@ -1132,6 +1167,11 @@ function paintHeld(g,dx,dy){
  p.vx=clamp(v.x*1000||dx*20,-850,850)/z
  p.vy=clamp(v.y*1000||dy*20,-850,850)/z
  p.drive=clamp((dx+dy*.44)/16,-1,1)
+ const hist=g.motion||[],timing=hist.length>1?hist.at(-1).t-hist.at(-2).t:16
+ const dt=clamp(timing||16,8,50)/1000
+ const vx=clamp(dx/dt,-3800,3800),vy=clamp(dy/dt,-3800,3800)
+ const ax=clamp((vx-(p.lastMeshVX||0))/dt,-18000,18000),ay=clamp((vy-(p.lastMeshVY||0))/dt,-18000,18000)
+ p.lastMeshVX=vx;p.lastMeshVY=vy;p.mdx=vx/800+ax/17000;p.mdy=vy/800+ay/17000
  drawPaper(p)
  aimPaper(p,{...restingPaper(g.card),s:m.lift},'held')
 }
@@ -1182,7 +1222,7 @@ function startCardPinch(previous){
  // Keep the visible position, rather than jumping to the spring destination.
  const corner=pivotCorrection(paper)
  clearSettle(card)
- paper.x+=corner.x;paper.y+=corner.y;paper.anchor=null;paper.b=0;clearFlex(paper)
+ paper.x+=corner.x;paper.y+=corner.y;paper.anchor=null;paper.b=0;paper.mx=paper.my=paper.mdx=paper.mdy=0;clearFlex(paper)
  card.classList.add('is-lifted')
  paper.owner=null
  n.x=paper.x;n.y=paper.y
@@ -1201,7 +1241,7 @@ function updateCardPinch(g){
  n.x=nx+(n.x+w/2-ox)*ratio-w/2
  n.y=ny+(n.y+h/2-oy)*ratio-h/2
  n.size=next
- paper.x=n.x;paper.y=n.y;paper.r=n.r||0;paper.b=0
+ paper.x=n.x;paper.y=n.y;paper.r=n.r||0;paper.b=0;paper.mx=paper.my=0
  drawPaper(paper)
  p.x=a;p.y=b;p.d=r
  g.changed=true

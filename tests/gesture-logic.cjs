@@ -322,6 +322,20 @@ for(const idx of [0,1,2,4]){
 assert.ok(drift.photo>drift.quote)
 console.log('PASS equal release velocity produces different bounded momentum, without changing the final location')
 
+// Integration boundary: only memo, quote and tag use the deforming renderer.
+for(const idx of [0,1,2,4]){
+ init();run('notes=samples.map(n=>({...n}));render()')
+ run("window.ArchiveMesh={draw(p,flex,lift,priority){p.testMesh={flex,lift,priority,mx:p.mx,my:p.my};return 'drawn'},clear(){},drop(){}}")
+ const target=card(idx),type=target.note.type,ox=target.note.x,oy=target.note.y
+ down(target);advance(150);advance(16);move(target,255,240);frames(3)
+ assert.equal(target._paper.x,target.note.x)
+ if(type==='photo'){assert.equal(target._paper.testMesh,undefined);assert.equal(run('materials.photo.lift'),1.012)}
+ else {const m=target._paper.testMesh;assert.equal(m.flex,run('materials.'+type+'.meshFlex'));assert.equal(m.priority,2);assert.ok(Math.hypot(m.mx,m.my)>0)}
+ up(target,255,240);finishAnimations();assert.equal(target.note.x,ox+55);assert.equal(target.note.y,oy+40)
+ run('delete window.ArchiveMesh')
+}
+console.log('PASS real gestures drive the new material interface without altering exact contact position or stored data')
+
 ;(async()=>{
  init();let prevented=false
  await main.ondrop({dataTransfer:{types:['text/plain'],files:[],getData:t=>t==='text/plain'?'https://example.test/page':''},clientX:200,clientY:240,preventDefault(){prevented=true}})

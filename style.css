@@ -234,3 +234,28 @@ article>.paper-flex{position:absolute;inset:0;z-index:3;pointer-events:none;visi
 
 /* Approved Shrike logo: the warm paper tile keeps the dark beak visible. */
 header img.brand-mark{aspect-ratio:1;height:auto;border-radius:9px;object-fit:contain}
+
+/* Archive edition: four distinct collected objects, with quiet backing. */
+main{background:#66574b url(shrike-archive-board.webp) center/760px repeat;box-shadow:inset 0 2px 7px #211f1c25}
+article,.paper-piece{--lift-depth:0px;--lift-shadow-x:0px;--lift-shadow-y:3px;--lift-shadow-blur:3px}
+.memo{padding:29px 21px 22px;--paper-color:linear-gradient(150deg,#f3eadaad,#e9d9bdc5),url(shrike-paper.webp) 0 0/384px auto}
+.memo::after{clip-path:polygon(.4% 0,99.6% 0,99.8% 97.4%,94% 98.6%,87% 99%,81% 98.3%,75% 99.2%,69% 98.5%,63% 99.2%,56% 98.4%,50% 99%,44% 98.6%,37% 99.2%,31% 98.7%,25% 99.1%,19% 98.4%,12% 99.1%,6% 98.7%,.2% 99%);border-radius:0}
+.memo.peach{--paper-color:linear-gradient(150deg,#e9d2bac5,#d8b99bcc),url(shrike-paper.webp) 0 0/384px auto}
+.memo-body{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(1.78em - 1px),#927b5e26 calc(1.78em - 1px),#927b5e26 1.78em)}
+.memo b.has-body{border-color:#81715b55}
+.quote{width:285px;padding:19px 18px 17px;--paper-color:linear-gradient(150deg,#eee8dcb8,#dcd5c8c9),url(shrike-paper.webp) 0 0/384px auto;font-size:17px;line-height:1.72;--paper-shadow:0 1px 1px #19151032,1px 3px 4px #18141028}
+.quote::before{display:none}
+.quote::after{clip-path:polygon(1.3% 1.4%,7% .8%,13% 1.9%,19% .8%,25% 1.5%,31% .9%,37% 1.6%,43% .9%,50% 1.3%,56% .8%,62% 1.6%,68% .8%,74% 1.7%,80% .9%,86% 1.4%,92% .8%,98.7% 1.4%,98.9% 17%,98.1% 34%,99.1% 52%,98.1% 69%,98.8% 87%,99% 98%,92% 98.4%,85% 97.5%,78% 98.5%,71% 97.8%,64% 98.3%,57% 97.6%,50% 98.5%,43% 97.7%,36% 98.4%,29% 97.5%,22% 98.5%,15% 97.7%,8% 98.2%,1.3% 98%,1.3% 85%,.5% 68%,1.5% 47%,.5% 29%,1.4% 12%)}
+.quote em{text-align:right;margin-top:8px;border:0;padding-top:0;font-size:12px;color:#63574a}
+.photo{background:linear-gradient(150deg,#433a31f2,#322b25f4),url(shrike-paper.webp) center/384px auto;border:1px solid #99754d;border-radius:5px;padding:25px 17px 10px;color:#eee1cb;--paper-shadow:0 2px 0 #876140,0 3px 0 #624831,1px 4px 0 #4a3727,1px 6px 5px #18130e4d}
+.photo img{outline:1px solid #d9c7a8;border-radius:0;object-fit:contain}
+.photo::before{top:6px}
+.photo-caption{font:15px/1.5 "Hiragino Mincho ProN","YuMincho","Yu Mincho",Georgia,serif;color:#eee1cb;padding:9px 0 3px;text-align:center}
+.link{padding:16px 18px 15px 42px;--paper-shadow:0 2px 0 #8f6a43,1px 3px 0 #6c4e30,1px 4px 4px #18141040}
+.link::after{background:linear-gradient(150deg,#cda67dd5,#b98c60df),url(shrike-paper.webp) 0 0/384px auto;clip-path:polygon(7.5% 0,97.5% 0,99% 2.5%,100% 6%,100% 94%,99% 97.5%,97.5% 100%,7.5% 100%,0 79%,0 21%);border-radius:4px}
+.link::before{left:8px;top:calc(50% - 9px);width:18px;height:18px;background:radial-gradient(circle,#473b2e 0 30%,#795b3d 32% 43%,#c4a370 45% 60%,#8a5d37 70%,#b89963 83%,#6e4c2e 100%);box-shadow:1px 2px 2px #4b322b70}
+.link b{font-size:18px;color:#3b2b21}.link a{color:#3b2b21;text-decoration:none}
+article:not(.is-meshing):not(.is-flexing){box-shadow:var(--paper-shadow),var(--lift-shadow-x) var(--lift-shadow-y) var(--lift-shadow-blur) rgba(23,19,15,var(--lift-shadow-alpha,0))}
+article.is-meshing{background:transparent!important;box-shadow:none!important}
+article.is-meshing::before,article.is-meshing::after,article.is-meshing>:not(.archive-mesh){visibility:hidden}
+article>.archive-mesh{display:block;position:absolute;z-index:4;pointer-events:none;visibility:visible}
