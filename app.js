@@ -11,14 +11,14 @@ for(const type in labels){
  btn.innerHTML=icon(paths[type])
  btn.title=labels[type]+'を追加'
  btn.setAttribute('aria-label',btn.title)
- btn.onclick=()=>edit({type})
+ btn.onclick=()=>{if(!gesture)edit({type})}
  document.querySelector('nav').append(btn)
 }
 capture.innerHTML=icon('M8 5h2a2 2 0 0 1 4 0h2v3H8z M8 6H5v15h14V6h-3')
 arrange.innerHTML=icon('M3 3h10v10H3z M16 3h5v6h-5z M16 12h5v9h-5z M3 16h10v5H3z')
 undo.innerHTML=icon('M9 5l-6 6 6 6 M3 11h11q7 0 7 8')
 help.innerHTML=icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 5 2q-2 1-2 3 M12 17h.1')
-help.onclick=()=>{stopBoardGlide();guide.showModal()}
+help.onclick=()=>{if(gesture)return;stopBoardGlide();guide.showModal()}
 const toolsButton=document.querySelector('#boardTools'),toolsPanel=document.querySelector('#boardControls')
 if(toolsButton&&toolsPanel){
  toolsButton.innerHTML=icon('M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3')
@@ -60,25 +60,34 @@ function bundleFor(n){return bundlesEnabled?bundles.find(g=>g.ids.includes(n.id)
 function bundleNotes(g){return g.ids.map(id=>notes.find(n=>n.id===id)).filter(Boolean)}
 function topOf(g){return notes.find(n=>n.id===g.ids.at(-1))}
 function folded(n){const g=bundleFor(n);return g&&!g.open?g:null}
-function visibleCards(){return [...board.querySelectorAll('article:not(.is-deleting)')].filter(c=>!c.classList.contains('bundle-hidden'))}
-function groupState(){return {layout:notes.map(snapshotNote),bundles:copyBundles()}}
-function toggleBundle(g){
- if(!g||!bundles.includes(g))return
- remember(groupState())
+function visibleCards(){return [...board.querySelectorAll('article:not(.is-deleting)')].filter(c=>!c.classList.contains('bundle-hidden')&&!c.classList.contains('is-collected')&&!c.classList.contains('is-collecting-away'))}
+function groupState(){return {layout:notes.map(snapshotNote),bundles:copyBundles(),order:notes.map(n=>n.id)}}
+function spreadBundle(g){
  const head=topOf(g),cards=[...board.querySelectorAll('article:not(.is-deleting)')]
- if(!g.open){
-  // Open beside the head in rows, with every card fully accessible.
-  const entries=bundleNotes(g).reverse().map(n=>({n,c:cards.find(c=>c.note===n)})).filter(e=>e.c)
-  const width=Math.max(280,Math.min(1100,main.clientWidth/z-42)),origin=head.x
-  let x=origin,y=head.y,rowHeight=0
-  for(const {n,c} of entries){
-   const m=cardMetrics(c),w=m.bw+22,h=m.bh+20
-   if(x>origin&&x-origin+w>width){x=origin;y+=rowHeight+12;rowHeight=0}
-   if(n!==head){n.x=x+(m.bw-m.w)/2;n.y=y+(m.bh-m.h)/2}
-   x+=w;rowHeight=Math.max(rowHeight,h)
-  }
-  g.open=true
- }else{g.open=false;for(const id of g.ids)flippedCards.delete(id)}
+ if(!head)return
+ const entries=bundleNotes(g).reverse().map(n=>({n,c:cards.find(c=>c.note===n)})).filter(e=>e.c)
+ const width=Math.max(280,Math.min(1100,main.clientWidth/z-42)),origin=head.x
+ let x=origin,y=head.y,rowHeight=0
+ for(const {n,c} of entries){
+  const m=cardMetrics(c),w=m.bw+22,h=m.bh+20
+  if(x>origin&&x-origin+w>width){x=origin;y+=rowHeight+12;rowHeight=0}
+  if(n!==head){n.x=x+(m.bw-m.w)/2;n.y=y+(m.bh-m.h)/2}
+  x+=w;rowHeight=Math.max(rowHeight,h)
+ }
+ g.open=true
+}
+function toggleBundle(g){
+ if(gesture||!g||!bundles.includes(g))return
+ remember(groupState())
+ if(!g.open)spreadBundle(g)
+ else{g.open=false;for(const id of g.ids)flippedCards.delete(id)}
+ render();persist()
+}
+function unbundle(g){
+ if(gesture||!g||!bundles.includes(g))return
+ stopBoardGlide();remember(groupState())
+ if(!g.open)spreadBundle(g)
+ bundles=bundles.filter(v=>v!==g)
  render();persist()
 }
 function detachFrom(n,prune=true){
@@ -95,7 +104,7 @@ function spikeNotes(n){
 }
 function hasSpike(n){return n.spiked===true||!!(folded(n)&&bundleNotes(folded(n)).some(v=>v.spiked===true))}
 function bundleTarget(g){
- if(!bundlesEnabled||!g.changed||Math.hypot(g.card.note.x-(g.bundleBefore?.layout.find(v=>v.note===g.card.note)?.x??g.card.note.x),g.card.note.y-(g.bundleBefore?.layout.find(v=>v.note===g.card.note)?.y??g.card.note.y))*z<16)return null
+ if(!bundlesEnabled||g.pickedIds?.size||!g.changed||Math.hypot(g.card.note.x-(g.bundleBefore?.layout.find(v=>v.note===g.card.note)?.x??g.card.note.x),g.card.note.y-(g.bundleBefore?.layout.find(v=>v.note===g.card.note)?.y??g.card.note.y))*z<16)return null
  const n=g.card.note,source=bundleFor(n)
  const moved=cardBounds(g.card),cx=(moved.l+moved.r)/2,cy=(moved.t+moved.b)/2
  let best=null,score=.67
@@ -127,6 +136,114 @@ function bundleDrop(g){
  cleanBundles();render()
  return true
 }
+// A second finger can pick up other cards while the first finger keeps
+// holding the floated paper. Nothing is removed from its original group
+// until the primary finger releases, so cancellations never lose a card.
+function heldIds(g){
+ const bundle=folded(g.card.note)
+ return bundle?[...bundle.ids]:[g.card.note.id]
+}
+function carriedIds(g){
+ return [...new Set([...(g.pickedIds||[]),...heldIds(g)])]
+}
+function canCollect(g,card){
+ return !!(bundlesEnabled&&g?.mode==='hold'&&card&&card!==g.card&&notes.includes(card.note)&&
+  !card.classList.contains('bundle-hidden')&&!card.classList.contains('is-collecting-away')&&
+  !card.classList.contains('is-collected')&&!carriedIds(g).includes(card.note.id))
+}
+function beginCollectTap(g,card,e){
+ g.collectTap={id:e.pointerId,card,x:e.clientX,y:e.clientY,t:e.timeStamp,moved:false}
+ try{main.setPointerCapture(e.pointerId)}catch{}
+ e.preventDefault?.()
+}
+function cancelCollectTap(g){if(g)g.collectTap=null}
+function trackCollectTap(g,e){
+ const p=g?.collectTap
+ if(!p||p.id!==e.pointerId)return false
+ if(Math.hypot(e.clientX-p.x,e.clientY-p.y)>13)p.moved=true
+ return true
+}
+function endCollectTap(g,e,cancelled){
+ const p=g?.collectTap
+ if(!p||p.id!==e.pointerId)return false
+ g.collectTap=null
+ if(!cancelled&&!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=13&&e.timeStamp-p.t<=420&&canCollect(g,p.card))collectCard(g,p.card)
+ return true
+}
+function collectCard(g,card){
+ if(!canCollect(g,card))return
+ const bundle=folded(card.note),ids=bundle?bundle.ids:[card.note.id]
+ g.pickedIds||=new Set()
+ for(const id of ids)g.pickedIds.add(id)
+ g.collectedCards||=[]
+ const n=card.note,a=paperFor(card),from={x:a.x,y:a.y,r:a.r}
+ clearSettle(card)
+ restorePaper(card,false)
+ card.classList.add('is-collecting-away')
+ const record={card,job:null};g.collectedCards.push(record)
+ const hide=()=>{card.classList.add('is-collected');card.style.opacity='';position(card,n)}
+ if(reducedMotion())hide()
+ else{
+  let elapsed=0
+  // Board-space coordinates keep the flight attached to the moving hand
+  // at any zoom. The primary card always remains under the first finger.
+  const job=dt=>{
+   if(gesture!==g){hide();return false}
+   elapsed+=dt
+   const t=clamp(elapsed/185,0,1),ease=1-Math.pow(1-t,3),p=paperFor(g.card)
+   const tx=p.x+(g.card.offsetWidth-card.offsetWidth)/2,ty=p.y+(g.card.offsetHeight-card.offsetHeight)/2
+   card.style.transform=noteTransform(n,from.x+(tx-from.x)*ease-n.x,from.y+(ty-from.y)*ease-n.y,(p.r-from.r)*ease+from.r-(n.r||0),1-ease*.25)
+   card.style.opacity=String(1-Math.max(0,(t-.52)/.48))
+   if(t>=1){hide();record.job=null;return false}
+   return true
+  }
+  record.job=job;motionEngine.add(job)
+ }
+ const size=carriedIds(g).length,top=g.card
+ top.classList.add('is-collecting')
+ top.style.setProperty('--bundle-depth',String(Math.min(4,size-1)))
+ if(!g.collectBadge){
+  const badge=document.createElement('span');badge.className='collect-badge';badge.setAttribute('aria-live','polite')
+  top.append(badge);g.collectBadge=badge
+ }
+ g.collectBadge.textContent=String(size)
+ g.bundleTarget?.classList.remove('bundle-target');g.bundleTarget=null
+ const paper=paperFor(top)
+ clearFlex(paper)
+ aimPaper(paper,{...restingPaper(top),s:materialFor(top.note).lift},'held')
+}
+function clearCollected(g){
+ cancelCollectTap(g)
+ for(const record of g.collectedCards||[]){
+  if(record.job)motionEngine.remove(record.job)
+  record.card.classList.remove('is-collecting-away','is-collected')
+  record.card.style.opacity='';position(record.card,record.card.note)
+ }
+ g.collectedCards=[]
+ g.collectBadge?.remove();g.collectBadge=null
+ g.card?.classList.remove('is-collecting')
+ if(g.card){
+  const group=folded(g.card.note)
+  if(group)g.card.style.setProperty('--bundle-depth',String(Math.min(4,group.ids.length-1)))
+  else g.card.style.removeProperty?.('--bundle-depth')
+ }
+}
+function commitCollected(g){
+ const ids=carriedIds(g).filter(id=>notes.some(n=>n.id===id))
+ if(ids.length<2)return false
+ remember(g.bundleBefore||groupState())
+ const picked=new Set(ids)
+ // Remove only the selected members. Unselected members of other open
+ // bundles stay together, and folded bundles are flattened into one stack.
+ for(const group of bundles)group.ids=group.ids.filter(id=>!picked.has(id))
+ bundles=bundles.filter(group=>group.ids.length>1)
+ const n=g.card.note
+ bundles.push({ids:[...ids.filter(id=>id!==n.id),n.id],open:false})
+ notes.splice(notes.indexOf(n),1);notes.push(n)
+ for(const id of ids)flippedCards.delete(id)
+ cleanBundles();render();return true
+}
+
 if(tidy){
  tidy.innerHTML=icon('M4 19h16 M7 16l9-12 3 2-9 12 M6 12l7 5 M4 18l3-5')
  tidy.onclick=async()=>{
@@ -160,7 +277,7 @@ function controlButton(label,path,className,action){
  const btn=document.createElement('button')
  btn.type='button';btn.className='card-control '+className;btn.title=label;btn.setAttribute('aria-label',label)
  if(path)btn.innerHTML=icon(path)
- btn.onclick=e=>{e?.stopPropagation();action()}
+ btn.onclick=e=>{e?.stopPropagation();if(!gesture)action()}
  return btn
 }
 function setFace(card,back){
@@ -474,8 +591,11 @@ function render(){
    btn.type='button';btn.className='bundle-toggle'+(group.open?' bundle-open':'')
    btn.title=group.open?'束を閉じる':'束を広げる'
    btn.setAttribute('aria-label',btn.title+' '+group.ids.length+'枚')
-   btn.onclick=e=>{e?.stopPropagation();toggleBundle(bundleFor(n))}
-   if(flipEnabled&&group.open)el.append(controlButton('束を共有',shareGlyph,'bundle-share',()=>{const g=bundleFor(n);if(g)shareCards(bundleNotes(g))}))
+   btn.onclick=e=>{e?.stopPropagation();if(!gesture)toggleBundle(bundleFor(n))}
+   if(group.open){
+    if(flipEnabled)el.append(controlButton('束を共有',shareGlyph,'bundle-share',()=>{const g=bundleFor(n);if(g)shareCards(bundleNotes(g))}))
+    el.append(controlButton('束をばらす','M9 3H3v6 M3 3l7 7 M15 21h6v-6 M21 21l-7-7 M14 3h7v7 M21 3l-7 7 M3 14v7h7 M3 21l7-7','bundle-split',()=>unbundle(bundleFor(n))))
+   }
   }
   if(hasSpike(n)){
    el.classList.add('is-spiked')
@@ -915,6 +1035,7 @@ removeNote.onclick=()=>{
  render()
 }
 undo.onclick=()=>{
+ if(gesture)return
  stopBoardGlide()
  const entry=deleted.pop()
  if(!entry)return
@@ -932,6 +1053,10 @@ undo.onclick=()=>{
   }
   if(entry.view){X=entry.view.x;Y=entry.view.y;z=entry.view.z;transform()}
  }else notes.splice(Math.min(entry.index,notes.length),0,entry.note)
+ if(entry.order){
+  const byId=new Map(notes.map(n=>[n.id,n])),order=new Set(entry.order)
+  notes=[...entry.order.map(id=>byId.get(id)).filter(Boolean),...notes.filter(n=>!order.has(n.id))]
+ }
  render()
  persist()
 }
@@ -1133,8 +1258,10 @@ const materials={
 }
 function materialFor(note){
  const base=materials[note.type]||materials.memo,g=folded(note)
- if(!g)return base
- const mass=bundleNotes(g).reduce((a,n)=>a+(materials[n.type]||materials.memo).mass,0),k=Math.min(4,g.ids.length)
+ const held=gesture?.card?.note===note&&gesture.pickedIds?.size?gesture:null
+ const group=held?carriedIds(held).map(id=>notes.find(n=>n.id===id)).filter(Boolean):g?bundleNotes(g):null
+ if(!group)return base
+ const mass=group.reduce((a,n)=>a+(materials[n.type]||materials.memo).mass,0),k=Math.min(4,group.length)
  return {...base,mass,hardness:base.hardness+k*.55,meshFlex:0,meshMass:.98,flex:0,sway:base.sway/(1+k*.4),lift:1.012,press:.997,swipeFlex:0}
 }
 const springProfiles={
@@ -1305,7 +1432,7 @@ function drawFlex(p){
  card.style.setProperty('--lift-shadow-y',(3+lift*.49).toFixed(2)+'px')
  card.style.setProperty('--lift-shadow-blur',(3+lift*.19).toFixed(2)+'px')
  card.style.setProperty('--lift-shadow-alpha',String(Math.min(.30,lift*.013)))
- if(mesh&&!reducedMotion()&&card.note.type!=='photo'&&!folded(card.note)&&!card.note.spiked&&!card.classList.contains('is-flipped')){
+ if(mesh&&!reducedMotion()&&card.note.type!=='photo'&&!folded(card.note)&&!card.note.spiked&&!card.classList.contains('is-flipped')&&!card.classList.contains('is-collecting')){
   const bend=Math.hypot(p.mx||0,p.my||0)
   if(held||bend*m.meshFlex>.012||lift>.6){
    if(p.flexLayer)clearFlex(p)
@@ -1313,7 +1440,7 @@ function drawFlex(p){
    if(result==='drawn'||result==='busy')return
   }else{clearFlex(p);return}
  }
- if(folded(card.note)||card.note.spiked||card.classList.contains('is-flipped'))clearFlex(p);else drawLegacyFlex(p)
+ if(folded(card.note)||card.note.spiked||card.classList.contains('is-flipped')||card.classList.contains('is-collecting'))clearFlex(p);else drawLegacyFlex(p)
 }
 function drawPaper(p){
  const {card}=p,n=card.note,c=pivotCorrection(p)
@@ -1559,7 +1686,7 @@ function clearCardGesture(g){
  clearHold()
  if(g.mode==='spike')finishSpike(g,false)
  else if(g.mode==='swipe')settleSwipe(g,false)
- else if(g.mode==='hold')finishHeld(g)
+ else if(g.mode==='hold'){clearCollected(g);finishHeld(g)}
  else if(g.card)restorePaper(g.card)
  if(g.changed)persist()
 }
@@ -1619,8 +1746,16 @@ main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
- if(e.target.closest?.('.bundle-toggle')||e.target.closest?.('.card-control'))return
  if(e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ if(gesture?.mode==='hold'&&points.size===1&&!points.has(e.pointerId)){
+  if(gesture.collectTap)return
+  const candidate=e.target.closest('article:not(.is-deleting)')
+  if(canCollect(gesture,candidate)){beginCollectTap(gesture,candidate,e);return}
+  // Once a stack is being collected, a stray second touch cannot switch
+  // the primary finger into resize mode or drop the stack.
+  if(gesture.pickedIds?.size)return
+ }
+ if(e.target.closest?.('.bundle-toggle')||e.target.closest?.('.card-control'))return
  stopBoardGlide()
  const p=point(e)
  try{main.setPointerCapture(e.pointerId)}catch{}
@@ -1643,6 +1778,7 @@ main.onpointerdown=e=>{
  }
 }
 main.onpointermove=e=>{
+ if(trackCollectTap(gesture,e))return
  const prev=points.get(e.pointerId)
  if(!prev||!gesture)return
  const p=point(e)
@@ -1714,6 +1850,7 @@ function movePan(g,p,prev){
  transform();g.changed=true
 }
 function endPointer(e,cancelled){
+ if(endCollectTap(gesture,e,cancelled))return
  if(!points.has(e.pointerId))return
  const g=gesture,last=points.get(e.pointerId)
  if((g?.mode==='pinch'||g?.mode==='card-pinch')&&!cancelled&&points.size===2){
@@ -1751,8 +1888,13 @@ function endPointer(e,cancelled){
   settleSwipe(g,!cancelled&&(g.distance>=g.threshold||canFlick(g)))
  }else if(g.mode==='hold'){
   if(!cancelled)moveHeld(g,point(e),last)
+  const collected=!!g.pickedIds?.size
+  clearCollected(g)
   finishHeld(g)
-  if(g.changed){if(!cancelled)bundleDrop(g);persist()}
+  if(collected){
+   if(!cancelled)commitCollected(g)
+   if(!cancelled||g.changed)persist()
+  }else if(g.changed){if(!cancelled)bundleDrop(g);persist()}
   else if(!cancelled&&e.timeStamp-g.pressedAt<TAP_RELEASE_MS){
    // An ordinary, slightly slower tap can cross the quick lift threshold.
    // If the card has not been dragged, still open the editor.

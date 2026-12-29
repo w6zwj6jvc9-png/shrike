@@ -347,3 +347,22 @@ dialog .dialog-heading{display:flex;align-items:center;justify-content:space-bet
 .share-downloads{font-size:13px;margin-top:14px;border-top:1px solid #b8a68b75;padding-top:11px}
 #shareDownloads{display:flex;flex-direction:column;gap:4px;margin-top:8px;overflow-wrap:anywhere}
 #shareDownloads a{color:#67523a;text-decoration:underline;padding:5px 0}
+
+/* A second finger collects cards into the active floated stack. Only the
+   animation is temporary; the original board still owns the note data. */
+article.is-collecting-away{z-index:21;pointer-events:none!important}
+article.is-collected{visibility:hidden!important;pointer-events:none!important}
+article.is-collecting{--paper-shadow:3px 3px 0 -1px #c7baa2,5px 6px 0 -1px #847762,calc(5px + var(--bundle-depth)*1px) calc(8px + var(--bundle-depth)*1px) 0 -1px #c2b39b,6px 10px 9px #201a1555}
+article.is-collecting>.bundle-toggle,article.is-collecting>.bundle-share,article.is-collecting>.bundle-split{visibility:hidden}
+article>.collect-badge{
+ position:absolute;z-index:10;top:5px;right:5px;min-width:28px;height:26px;padding:0 7px;
+ display:flex;align-items:center;justify-content:center;border-radius:4px;
+ background:#3d3529;color:#f2e9d8;border:1px solid #e6d9bf70;
+ font:600 12px/1 system-ui;box-shadow:0 1px 3px #17141150;pointer-events:none;
+}
+article>.bundle-split{
+ position:absolute;z-index:8;right:82px;top:5px;width:28px;height:26px;min-width:28px;min-height:26px;
+ border-radius:4px;background:#736656;color:#fff7e6;padding:4px;border:1px solid #e6d9bf70;
+}
+article>.bundle-split svg{width:16px;height:16px;stroke-width:1.6}
+article>.bundle-split::before,article>.bundle-share::before{content:"";position:absolute;inset:-5px}

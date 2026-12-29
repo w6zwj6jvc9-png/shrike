@@ -385,6 +385,71 @@ elements.tidy.click();assert.equal(noteCount(),2);assert.equal(run('bundles.leng
 elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
 console.log('PASS spiking a bundle retains every member through cleanup; undo restores all cards');
 
+
+init();
+let heldCard=card(0),other1=card(1),other2=card(2)
+const heldNote=heldCard.note,firstPicked=other1.note,secondPicked=other2.note
+const beforeCollection=run('JSON.stringify(notes.map(n=>n.id))')
+down(heldCard,200,200,1);advance(151);move(heldCard,220,210,1)
+down(other1,450,220,2);advance(35);up(other1,450,220,2)
+assert.equal(run('gesture.mode'),'hold');assert.equal(run('points.size'),1)
+assert.equal(run('bundles.length'),0);assert.equal(noteCount(),4);assert.equal(run('gesture.pickedIds.size'),1)
+assert.ok(heldCard.classList.contains('is-collecting'));assert.equal(run('gesture.collectBadge.textContent'),'2')
+advance(70);move(heldCard,235,240,1)
+down(other2,510,290,2);advance(30);up(other2,510,290,2)
+assert.equal(run('gesture.collectBadge.textContent'),'3');assert.ok(run('materialFor(gesture.card.note).mass')>3)
+frames(18);assert.equal(other1.classList.contains('is-collected'),true);assert.equal(other2.classList.contains('is-collected'),true)
+assert.equal(run('bundles.length'),0)
+up(heldCard,235,240,1);finishAnimations()
+assert.equal(heldNote.x,35);assert.equal(heldNote.y,48)
+assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].ids.length'),3);assert.equal(run('visibleCards().length'),2)
+assert.equal(run('bundles[0].ids.at(-1)'),heldNote.id)
+assert.ok(saved.bundles[0].ids.includes(firstPicked.id));assert.ok(saved.bundles[0].ids.includes(secondPicked.id))
+elements.undo.click()
+assert.equal(run('bundles.length'),0);assert.equal(run('visibleCards().length'),4);assert.equal(run('JSON.stringify(notes.map(n=>n.id))'),beforeCollection)
+assert.equal(heldNote.x,0);assert.equal(heldNote.y,8)
+console.log('PASS iOS-style multi-touch collection flies into the held stack, follows the primary finger and commits only on release; undo restores layout and order')
+
+init();heldCard=card(0);other1=card(1)
+down(heldCard,200,200,1);advance(151);down(other1,420,200,2);advance(30);up(other1,420,200,2)
+up(heldCard,200,200,1);finishAnimations()
+assert.equal(run('bundles.length'),1);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false)
+console.log('PASS a floated card can collect another without first being moved')
+
+init();heldCard=card(0);other1=card(1)
+down(heldCard,200,200,1);advance(151);down(other1,420,200,2);move(other1,470,200,2);up(other1,470,200,2)
+assert.equal(run('gesture.pickedIds?.size||0'),0);assert.equal(other1.classList.contains('is-collected'),false)
+down(other1,420,200,2);advance(30);up(other1,420,200,2);assert.equal(run('gesture.pickedIds.size'),1)
+cancel(heldCard,200,200,1);finishAnimations()
+assert.equal(run('bundles.length'),0);assert.equal(run('visibleCards().length'),4);assert.equal(noteCount(),4)
+assert.equal(other1.classList.contains('is-collecting-away'),false);assert.equal(other1.classList.contains('is-collected'),false)
+console.log('PASS moving the secondary finger cancels its tap; primary cancellation restores every collected card')
+
+init();run("bundles=[{ids:[notes[1].id,notes[0].id],open:false},{ids:[notes[3].id,notes[2].id],open:false}];render()")
+heldCard=elements.board.children.find(el=>el.note===run('notes[0]'))
+other1=elements.board.children.find(el=>el.note===run('notes[2]'))
+down(heldCard,200,200,1);advance(151);down(other1,450,220,2);advance(30);up(other1,450,220,2)
+assert.equal(run('gesture.collectBadge.textContent'),'4')
+up(heldCard,200,200,1);finishAnimations()
+assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].ids.length'),4);assert.equal(run('visibleCards().length'),1)
+console.log('PASS tapping a folded bundle collects every member without nesting or duplicates')
+
+init();run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:true}];render()")
+heldCard=card(3);other1=card(0)
+down(heldCard,200,200,1);advance(151);down(other1,450,220,2);advance(30);up(other1,450,220,2);up(heldCard,200,200,1);finishAnimations()
+assert.equal(run('bundles.length'),2);assert.equal(run('bundles[0].ids.length'),2);assert.equal(run('bundles[1].ids.length'),2);assert.equal(noteCount(),6)
+assert.equal(run('new Set(bundles.flatMap(g=>g.ids)).size'),4)
+console.log('PASS collecting an individual open-bundle card leaves unselected members together')
+
+init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:true}];render()")
+const unbundleBefore=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+const splitHead=card(2),splitButton=splitHead.children.find(e=>e.classList.contains('bundle-split'))
+assert.ok(splitButton);splitButton.click()
+assert.equal(run('bundles.length'),0);assert.equal(run('visibleCards().length'),4)
+assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),unbundleBefore)
+elements.undo.click();assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].open'),true)
+console.log('PASS one action dissolves the entire open bundle without deleting or rearranging anything; undo restores it')
+
 // Full v25 UI in an independent board, ensuring old tests remain exact.
 const api=require('../card-sharing.js')
 const rearIds=['backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
