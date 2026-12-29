@@ -1,22 +1,37 @@
 const main=document.querySelector('main'),area=document.querySelector('textarea')
 const icon=d=>'<svg viewBox="0 0 24 24"><path d="'+d+'"/></svg>'
 const paths={
- memo:'M4 3h16v12l-6 6H4z M14 21v-6h6 M8 8h8 M8 12h4',
- photo:'M3 3h18v18H3z M3 17l6-6 5 5 3-3 4 4 M16 7a1 1 0 1 0 .1 0',
+ memo:'M12 4H4v16h16v-8 M11 14l1-4 8-8 3 3-8 8-4 1z',
+ photo:'M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 7a1 1 0 1 0 .1 0',
  link:'M10 14l4-4 M8 11l-3 3a4 4 0 0 0 6 6l3-3 M16 13l3-3a4 4 0 0 0-6-6l-3 3',
  quote:'M4 5h6v7q0 6-6 7l4-7H4z M15 5h6v7q0 6-6 7l4-7h-4z'}
 const labels={memo:'メモ',photo:'画像',link:'リンク',quote:'引用'}
 for(const type in labels){
  const btn=document.createElement('button')
- btn.innerHTML=icon(paths[type])+labels[type]
+ btn.innerHTML=icon(paths[type])
+ btn.title=labels[type]+'を追加'
+ btn.setAttribute('aria-label',btn.title)
  btn.onclick=()=>edit({type})
  document.querySelector('nav').append(btn)
 }
-capture.innerHTML=icon('M8 4h8v4H8z M8 6H5v15h14V6h-3 M9 14h6 M12 11v6')
+capture.innerHTML=icon('M8 5h2a2 2 0 0 1 4 0h2v3H8z M8 6H5v15h14V6h-3')
 arrange.innerHTML=icon('M3 3h10v10H3z M16 3h5v6h-5z M16 12h5v9h-5z M3 16h10v5H3z')
 undo.innerHTML=icon('M9 5l-6 6 6 6 M3 11h11q7 0 7 8')
 help.innerHTML=icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 5 2q-2 1-2 3 M12 17h.1')
 help.onclick=()=>{stopBoardGlide();guide.showModal()}
+const toolsButton=document.querySelector('#boardTools'),toolsPanel=document.querySelector('#boardControls')
+if(toolsButton&&toolsPanel){
+ toolsButton.innerHTML=icon('M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3')
+ let toolsOpen=false
+ const setToolsOpen=open=>{
+  toolsOpen=open
+  toolsPanel.classList.toggle('is-open',open)
+  toolsButton.setAttribute('aria-expanded',String(open))
+ }
+ toolsButton.onclick=()=>setToolsOpen(!toolsOpen)
+ main.addEventListener('pointerdown',()=>setToolsOpen(false),{passive:true})
+ toolsPanel.addEventListener('keydown',e=>{if(e.key==='Escape'){setToolsOpen(false);toolsButton.focus()}})
+}
 const samples=[
  ['memo',0,8,-4,'週末のやること\n□　花を買う\n□　読みかけの本を読む\n□　散歩に出かける'],
  ['photo',308,0,3,'いつか行きたい場所','lake.jpg'],

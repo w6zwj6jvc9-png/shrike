@@ -25,10 +25,10 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
-const document={querySelector:q=>({main,textarea:area,nav})[q],createElement:t=>new El(t)}
+const document={querySelector:q=>({main,textarea:area,nav,'#boardTools':elements.boardTools,'#boardControls':elements.boardControls})[q],createElement:t=>new El(t)}
 main.append(elements.board)
 const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:reduced})},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
 vm.runInContext(js,context)
@@ -242,3 +242,6 @@ console.log('PASS consecutive additions avoid stacking on top of one another')
  assert.equal(prevented,true);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'photo');assert.ok(saved.notes.at(-1).extra.startsWith('data:image/png'))
  console.log('PASS image file drop saves a local photo without the editor')
 })().catch(e=>{console.error(e);process.exitCode=1})
+
+assert.equal(nav.children.length,4);assert.deepEqual(nav.children.map(b=>b.title),['メモを追加','画像を追加','リンクを追加','引用を追加']);console.log('PASS minimal toolbar retains four labeled creation controls')
+elements.boardTools.click();assert.equal(elements.boardControls.classList.contains('is-open'),true);elements.boardTools.click();assert.equal(elements.boardControls.classList.contains('is-open'),false);console.log('PASS mobile board controls open and close from the compact button')

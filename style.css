@@ -135,3 +135,72 @@ main.accepting-drop{outline:2px solid #f1e3c0;outline-offset:-3px}
 .size-row label{white-space:nowrap;color:#625f53}
 #cardSize{flex:1;min-width:0;width:auto;padding:0;border:0;accent-color:#78614b;margin:0}
 #sizeValue{min-width:41px;text-align:right;font-variant-numeric:tabular-nums;color:#625f53}
+
+/* Material edition: matte charcoal hardware, old wood, natural paper.
+   The board and card geometry still use the original gesture engine. */
+body{--ink:#322a22;--hardware:#211f1c;--ivory:#ede3d1;--top:calc(60px + env(safe-area-inset-top));--bottom:calc(14px + env(safe-area-inset-bottom));background:var(--hardware);color:var(--ink)}
+header{background:var(--hardware);color:var(--ivory);padding:env(safe-area-inset-top) max(12px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left));gap:5px;box-shadow:0 1px 0 #ffffff12}
+header img{width:48px;flex:none}
+header strong{font:400 29px/1.1 Georgia,"Times New Roman",serif;letter-spacing:.045em;white-space:nowrap}
+header small{color:#cabca7;font-size:11px;margin:0 2px 0 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header button{width:44px;flex:0 0 44px;border-radius:8px}
+header svg{stroke-width:1.45;width:23px;height:23px}
+header #help svg{width:18px;height:18px}
+main{background:#756453 url(shrike-wood.webp) center/960px auto repeat;box-shadow:inset 0 2px 5px #211f1c22}
+article{--paper-color:#ebe3d4;--paper-shadow:1px 3px 3px #18141046,2px 6px 9px #18141030;color:var(--ink)}
+article::after{background:var(--paper-color)}
+/* Small dark metal tacks; entirely static, without GPU-heavy filters. */
+article::before{top:5px;left:calc(50% - 6px);width:12px;height:12px;transform:none;border-radius:50%;background:radial-gradient(circle at 32% 26%,#b2a99b 0%,#766d60 19%,#484138 38%,#2b2723 65%,#1f1b18 100%);box-shadow:1px 2px 3px #1b1510a0}
+.memo{--paper-color:linear-gradient(150deg,#fff8ea14,#c5ad8330),url(shrike-paper.webp) 0 0/384px auto;font-family:"Hiragino Mincho ProN","YuMincho","Yu Mincho",Georgia,serif;font-size:17px;line-height:1.78}
+.memo::after{border-radius:3px 2px 3px 2px}
+.memo.peach{--paper-color:linear-gradient(164deg,#ca957546,#b3835e61),url(shrike-paper.webp) 0 0/384px auto}
+.memo b{font-size:20px;font-weight:500;line-height:1.48;padding-bottom:7px;margin-bottom:10px;border-bottom:1px solid #81715b72}
+.quote{--paper-color:linear-gradient(160deg,#e0dfdb36,#a7a39745),url(shrike-paper.webp) 0 0/384px auto;--paper-shadow:1px 2px 3px #18141034,2px 5px 7px #18141026;font-size:18px}
+.quote em{color:#5f574b;border-color:#80726055}
+.photo{padding:4px;background:#ede4d4 url(shrike-paper.webp) 0 0/384px auto;border-radius:1px;--paper-shadow:1px 3px 4px #17130f52,2px 7px 10px #17130f40}
+.photo img{border-radius:0}
+.photo::before{top:0}
+.photo-caption{padding:6px 7px 4px;font:16px/1.5 "Hiragino Mincho ProN","YuMincho","Yu Mincho",Georgia,serif;text-align:left}
+.link::after{background:linear-gradient(165deg,#af814c70,#ae7d467d),url(shrike-paper.webp) 0 0/384px auto}
+.link::before{left:11px;top:calc(50% - 6px);transform:none}
+.link b{font-family:"Hiragino Mincho ProN","YuMincho","Yu Mincho",Georgia,serif;font-size:18px;font-weight:500;line-height:1.4}
+.link a{color:#3f3122;text-decoration-thickness:1px;text-underline-offset:4px}
+nav,aside,#boardTools{background:var(--hardware);color:var(--ivory);box-shadow:0 3px 9px #1714114d;border:1px solid #f0e7d20c}
+nav{padding:6px 9px;border-radius:40px;gap:0}
+nav button{position:relative;width:62px;height:48px;min-width:44px;min-height:44px;border-radius:22px}
+nav button svg{width:23px;height:23px;stroke-width:1.4}
+nav button+button::before{content:"";width:1px;height:24px;position:absolute;left:0;top:12px;background:#e3d7c33b;pointer-events:none}
+nav button+button:active::before{opacity:0}
+aside{left:max(14px,env(safe-area-inset-left));bottom:var(--bottom);padding:4px;border-radius:12px;font-size:21px}
+aside button{border-radius:8px}
+#scale{font:500 13px/1 sans-serif;width:54px;color:var(--ivory)}
+.zoom-divider{background:#e3d7c33b}
+#arrange svg{stroke-width:1.4}
+#boardTools{display:none;position:fixed;left:max(12px,env(safe-area-inset-left));bottom:calc(var(--bottom) + 7px);width:44px;height:44px;border-radius:10px}
+#boardTools svg{width:24px;height:24px;stroke-width:1.4}
+dialog{background:#ede5d7;color:#352d24;border-radius:14px;box-shadow:0 10px 35px #17130f40}
+dialog::backdrop{background:#211f1c76}
+dialog textarea,dialog input:not([type="range"]):not([type="file"]){background:#fbf7ef;border-color:#c4b6a3;border-radius:7px;color:#322a22}
+#save,#captureSave,#guide button{background:var(--hardware);color:var(--ivory);border-radius:8px}
+button:focus-visible{outline:2px solid #c9ad85;outline-offset:1px}
+@media(max-width:760px){
+ body{--top:calc(48px + env(safe-area-inset-top))}
+ header{gap:2px}
+ header img{width:39px}
+ header strong{font-size:24px;letter-spacing:.035em}
+ header small{font-size:10px;margin-left:auto;margin-right:0}
+ nav{padding:5px 7px;left:50%;bottom:var(--bottom)}
+ nav button{width:49px;height:44px}
+ nav button+button::before{height:23px;top:10px}
+ #boardTools{display:flex}
+ aside{display:none;bottom:calc(var(--bottom) + 65px);left:max(12px,env(safe-area-inset-left))}
+ aside.is-open{display:flex}
+}
+@media(max-width:370px){
+ header{padding-left:9px;padding-right:6px;gap:0}
+ header img{width:34px}
+ header strong{font-size:22px}
+ header small{max-width:none}
+ header button{width:40px;flex-basis:40px}
+ nav{left:auto;right:max(18px,env(safe-area-inset-right));transform:none}
+}
