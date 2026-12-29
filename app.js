@@ -92,13 +92,12 @@ function render(){
    const img=add('img')
    img.draggable=false
    img.src=n.extra
-   el.append(n.text)
+   img.alt=n.text?'':'保存した画像'
+   if(n.text)add('div',n.text).className='photo-caption'
   }else if(n.type==='quote'){
-   add('i','“')
-   el.append(n.text)
+   add('div',n.text).className='quote-text'
    if(n.extra)add('em','— '+n.extra)
   }else if(n.type==='link'){
-   el.innerHTML=icon(paths.link)
    add('b',n.extra||new URL(n.text).hostname)
    const a=add('a',new URL(n.text).hostname+' ↗')
    a.title=n.text
@@ -108,7 +107,7 @@ function render(){
   }else{
    const [title,...body]=n.text.split('\n')
    add('b',title)
-   el.append(body.join('\n'))
+   if(body.length)add('div',body.join('\n')).className='memo-body'
   }
   board.append(el)
  })

@@ -11,18 +11,67 @@ button:hover{background:#8882}
 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 main{position:absolute;inset:var(--top) 0 0;overflow:hidden;touch-action:none;background:#998b79 url(weathered-wood.webp) center/960px auto repeat;box-shadow:inset 0 3px 10px #30271c26}
 #board{transform-origin:0 0}
-article{position:absolute;width:260px;background:linear-gradient(165deg,#f6ebd3,#e9dbc0);padding:32px 24px 24px;box-shadow:1px 3px 4px #261f1938,2px 9px 14px #261f1929;white-space:pre-wrap;overflow-wrap:anywhere;cursor:grab;line-height:1.9;border-radius:2px}
-article:before{content:"";position:absolute;top:7px;left:48%;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#bcb4a0 0%,#797064 28%,#4d4840 62%,#35322e 100%);box-shadow:inset -2px -3px 3px #0003,1px 3px 3px #3219}
-article b{display:block;font-size:20px;margin-bottom:10px}
-article em{display:block;font:14px/1.6 sans-serif;margin-top:12px;opacity:.8}
-.photo{text-align:center;padding:12px 12px 15px;background:#f8f4e9;width:290px;font-size:15px}
-.photo img{width:100%;display:block;margin-bottom:9px;max-height:360px;object-fit:contain}
-.quote{background:#e1dfd3;font:19px/1.8 serif;padding-top:21px}
-.quote i{display:block;font:bold 54px/.85 Georgia;color:#766d5e}
-.link{background:#ddd8cc}
-.link svg{color:#645a4d}
-.link a{color:#52473b;display:block;font-size:15px}
-.peach{background:#d9b99e}
+/* Four found objects; the note's outer box remains the gesture target.
+   Irregular paper edges are drawn on a non-interactive backing, not
+   clipped on the article, so text, selection and hit areas stay intact. */
+article{
+ position:absolute;width:260px;padding:27px 21px 21px;
+ background:transparent;white-space:pre-wrap;overflow-wrap:anywhere;
+ cursor:grab;line-height:1.72;isolation:isolate;
+ --paper-shadow:none;--pressed-shadow:none;--lifted-shadow:none;
+ --paper-color:#f0e5ca;--rest-filter:drop-shadow(1px 3px 2px #21191142) drop-shadow(1px 4px 5px #21191124);
+ --pressed-filter:drop-shadow(0 1px 1px #21191136);
+ --lifted-filter:drop-shadow(2px 7px 5px #21191145) drop-shadow(3px 12px 10px #21191130);
+ filter:var(--rest-filter);box-shadow:var(--paper-shadow);
+}
+article::after{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background:var(--paper-color);
+}
+article::before{
+ content:"";position:absolute;z-index:2;top:5px;left:calc(50% - 3px);
+ width:6px;height:17px;border-radius:3px 3px 60% 60%;
+ transform:rotate(23deg);
+ background:linear-gradient(90deg,#211e1b 0%,#605a50 30%,#aba28d 44%,#4c463d 62%,#292520 85%);
+ box-shadow:1px 2px 2px #221e1a65;pointer-events:none;
+}
+article b{display:block;font-size:18px;font-weight:650;margin-bottom:7px;line-height:1.5}
+.memo{--paper-color:linear-gradient(164deg,#f3ead5,#eadcc0);font-size:16px}
+.memo::after{clip-path:polygon(0 0,99.4% .5%,100% 98.1%,87% 98.9%,76% 98.3%,63% 99.4%,52% 98.8%,40% 100%,29% 99%,18% 99.4%,8% 98.5%,.2% 99.3%)}
+.memo.peach{--paper-color:linear-gradient(164deg,#e7cbb2,#d9b69b)}
+.memo-body{white-space:pre-wrap}
+.photo{
+ width:290px;padding:0;background:#f0eadc;text-align:center;line-height:1.45;font-size:14px;
+ --rest-filter:drop-shadow(1px 3px 2px #2119115e) drop-shadow(2px 5px 6px #21191134);
+ --lifted-filter:drop-shadow(2px 8px 6px #21191155) drop-shadow(3px 15px 12px #21191136);
+ border-radius:1px;
+}
+.photo::after{display:none}
+.photo::before{top:5px}
+.photo img{display:block;width:100%;max-height:360px;object-fit:contain;margin:0;border-radius:1px}
+.photo-caption{padding:7px 12px 9px;color:#51483e;white-space:pre-wrap}
+.quote{
+ --paper-color:#e5e2d5;padding:29px 21px 22px;
+ font:18px/1.82 "Hiragino Mincho ProN","YuMincho","Yu Mincho",serif;
+ --rest-filter:drop-shadow(1px 2px 1px #2119113c) drop-shadow(1px 3px 4px #21191121);
+}
+.quote::after{
+ clip-path:polygon(.6% 2%,5% 1.2%,9% 2.5%,15% 0,20% 1.4%,26% .3%,33% 1.4%,39% 0,46% 1.3%,52% .4%,58% 1.8%,65% .3%,70% 1%,77% 0,83% 1.8%,90% .3%,96% 1.4%,100% .6%,99.4% 14%,100% 28%,99.5% 44%,100% 60%,99.2% 79%,100% 97.8%,94% 99%,89% 97.9%,83% 99.5%,76% 98.1%,71% 99%,64% 98.3%,59% 100%,51% 98.4%,45% 99.5%,39% 98%,32% 99.2%,24% 97.9%,17% 99.5%,10% 98.2%,5% 99.6%,0 98%,.5% 83%,0 69%,.8% 51%,0 32%,.9% 17%)
+}
+.quote-text{white-space:pre-wrap}
+.quote em{display:block;font:13px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;font-style:normal;color:#665e50;margin-top:13px;border-top:1px solid #91867455;padding-top:7px}
+.link{
+ width:260px;padding:14px 17px 13px 38px;line-height:1.4;
+ color:#40372b;--paper-color:#c9ad85;min-height:88px;
+ --rest-filter:drop-shadow(1px 3px 1px #21191155) drop-shadow(1px 5px 4px #2119112b)
+}
+.link::after{
+ clip-path:polygon(13px 0,100% 0,100% 100%,13px 100%,0 calc(100% - 14px),0 14px);
+ background:radial-gradient(circle at 16px 50%,#5a4a36 0 4px,#a5845d 4px 5.4px,transparent 5.6px),linear-gradient(170deg,#d6bf99,#c9ad85);
+}
+.link::before{left:13px;top:calc(50% - 9px);transform:rotate(24deg)}
+.link b{font-size:17px;margin:0 0 6px;font-weight:650}
+.link a{color:#514332;display:block;font-size:13px;text-decoration-thickness:1px;text-underline-offset:3px}
 nav,aside{position:fixed;bottom:var(--bottom);padding:5px;background:#f8f4e9;border-radius:17px;box-shadow:0 4px 14px #2f251d38}
 aside{left:24px;bottom:calc(var(--bottom) + 10px);font-size:22px}
 #scale{font:bold 14px sans-serif;width:62px}
@@ -49,8 +98,8 @@ article{touch-action:none;-webkit-touch-callout:none}.link a{padding:6px 0} .pho
 
 /* Paper gestures: the moving card follows the finger, while the red track
    stays on the board. The pin and paper lift together for a held drag. */
-article{transform-origin:50% 50%;-webkit-tap-highlight-color:transparent;transition:box-shadow 130ms ease}
-article.is-lifted{z-index:22;cursor:grabbing;box-shadow:2px 7px 10px #261f1950,4px 20px 28px #261f1936}
+article{transform-origin:50% 50%;-webkit-tap-highlight-color:transparent;transition:filter 130ms ease}
+article.is-lifted{z-index:22;cursor:grabbing;box-shadow:var(--lifted-shadow);filter:var(--lifted-filter)}
 article.is-swiping,article.is-settling,article.is-deleting{z-index:21;will-change:transform,opacity}
 article.is-deleting{pointer-events:none}
 .swipe-track{position:absolute;top:0;left:0;z-index:20;display:flex;align-items:center;justify-content:flex-end;padding-right:var(--track-inset,14px);border-radius:3px;background:#a63d2d;opacity:0;color:#f8f4e9;pointer-events:none;transition:background-color 90ms ease}
@@ -61,8 +110,8 @@ article.is-deleting{pointer-events:none}
 
 /* Each object has a distinct response: a pinned note compresses immediately,
    lifting is lighter than board movement, and controls spring back quickly. */
-article.is-pressed{box-shadow:1px 1px 2px #261f1935,1px 4px 6px #261f1920;transition:box-shadow 70ms ease-out}
-article.is-lifted{transition:box-shadow 105ms ease-out;will-change:transform}
+article.is-pressed{box-shadow:var(--pressed-shadow);filter:var(--pressed-filter);transition:filter 70ms ease-out}
+article.is-lifted{transition:filter 105ms ease-out;will-change:transform;filter:var(--lifted-filter)}
 button{transition:transform 105ms cubic-bezier(.2,.8,.25,1),background-color 100ms ease}
 button:not(:disabled):active{transform:scale(.945);transition-duration:55ms}
 dialog[open]{animation:dialog-in 155ms cubic-bezier(.2,.85,.3,1) both}
