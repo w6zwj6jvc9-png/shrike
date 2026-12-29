@@ -1443,7 +1443,7 @@ if(window.ShrikeCloud&&syncDialog){
    else notes.push(n)
    if(place){
     const spot=swatchSpot()
-    result.x=spot.x-130;result.y=spot.y-30;result.r=tilt(notes.length-1,result.type)
+    result.x=spot.x-130;result.y=spot.y-30;result.r=tilt(notes.length-1,result.type);result.size=defaultCardSize(result.type)
    }
    render()
    if(place){

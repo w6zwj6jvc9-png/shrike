@@ -1,4 +1,5 @@
 /* Shrike - opt-in, local-first cloud board. The device never sends its viewport.
+ * Card content syncs; card position, rotation, size and stacking are local.
  * Persist revisions and pending edits in the same IndexedDB record as the notes.
  * No credential is embedded in the published application. */
 (function(root){
@@ -39,6 +40,9 @@ class Sync{
  init(saved,fresh){
   this.state=saved?.v===2?saved:newState(fresh);
   this.state.revs||={};this.state.pending||={};
+  // A v22 capture awaiting placement is already saved on the server.
+  // Position no longer needs to be uploaded or acknowledged.
+  for(const [id,p] of Object.entries(this.state.pending))if(p.kind==='placement')delete this.state.pending[id];
   this.ensureIds();this.observe();this.started=true;
   if(this.auto&&this.state.enabled)this.schedule(300);
  }
@@ -58,9 +62,12 @@ class Sync{
   if(!this.started)return;
   this.ensureIds();
   const next=new Map(this.a.notes().map(n=>[n.id,snapshot(n)]));let changed=false;
-  for(const [id,n] of next){if(!equal(n,this.observed.get(id))){changed=true;if(this.state.config)this.flag(id)}}
+  for(const [id,n] of next){
+   const before=this.observed.get(id);
+   if(!before||!equalContent(n,before)){changed=true;if(this.state.config)this.flag(id)}
+  }
   for(const id of this.observed.keys())if(!next.has(id)){changed=true;if(this.state.config)this.flag(id,'delete')}
-  if(changed&&this.state.demo){const real=next.size!==this.observed.size||[...next].some(([id,n])=>!this.observed.has(id)||!equal({...n,aspect:0},{...this.observed.get(id),aspect:0}));if(real)this.state.demo=false;}
+  if(this.state.demo){const real=next.size!==this.observed.size||[...next].some(([id,n])=>!this.observed.has(id)||!equal({...n,aspect:0},{...this.observed.get(id),aspect:0}));if(real)this.state.demo=false;}
   this.observed=next;
   if(changed&&this.state.enabled)this.schedule(700);
  }
@@ -106,6 +113,9 @@ class Sync{
  live(epoch){return this.state.enabled&&epoch===this.epoch}
  async wire(n,config,epoch){
   const out=snapshot(n);
+  // Only shared content crosses the network. Server defaults are ignored
+  // by v23 clients, including when older server records contain geometry.
+  for(const field of ['x','y','r','size'])delete out[field];
   if(n.type!=='photo'||!out.extra.startsWith('data:')||out.extra.length<=INLINE)return out;
   const source=out.extra;
   let ref=this.assetBySource.get(source);
@@ -146,6 +156,14 @@ class Sync{
   this.assetBySource.set(source,ref);while(this.assetBySource.size>4)this.assetBySource.delete(this.assetBySource.keys().next().value);
   n.extra=source;return n;
  }
+ applyShared(n,id){
+  const local=this.a.notes().find(v=>v.id===id);
+  if(n&&local){
+   // Preserve the device's exact layout, even for incoming content edits.
+   for(const field of ['x','y','r','size'])n[field]=local[field];
+  }
+  this.a.apply(n,id,!!n&&!local);
+ }
  async receive(record,config,epoch){
   if(this.state.pending[record.id])return true; // Resolve against server revision when pushing.
   if((this.state.revs[record.id]||0)>=record.rev)return true;
@@ -154,8 +172,7 @@ class Sync{
   // A local edit could have completed while a photo was downloading.
   if(this.state.pending[record.id])return true;
   this.state.revs[record.id]=record.rev;
-  this.a.apply(n,record.id,record.pending&&!record.deleted);
-  if(record.pending&&!record.deleted)this.flag(record.id,'placement');
+  this.applyShared(n,record.id);
   await this.saveRemote();return true;
  }
  async conflict(id,pending,record,config,epoch){
@@ -169,9 +186,8 @@ class Sync{
   // Do not silently discard concurrent text/image edits. The server version
   // remains on the original ID; a locally edited version is preserved nearby.
   const keep=existing&&latest.kind!=='placement'&&(!remote||!equalContent(snapshot(existing),snapshot(remote)));
-  if(keep){const recovered={...existing,id:this.uid()};this.a.apply(remote,id,record.pending&&!record.deleted);this.a.apply(recovered,recovered.id,true);this.flag(recovered.id);this.conflicts++}
-  else{this.a.apply(remote,id,record.pending&&!record.deleted);if(latest.kind==='delete'&&!record.deleted)this.conflicts++}
-  if(record.pending&&!record.deleted)this.flag(id,'placement');
+  if(keep){const recovered={...existing,id:this.uid()};this.applyShared(remote,id);this.a.apply(recovered,recovered.id,true);this.flag(recovered.id);this.conflicts++}
+  else{this.applyShared(remote,id);if(latest.kind==='delete'&&!record.deleted)this.conflicts++}
   await this.saveRemote();return true;
  }
  async run(){

@@ -65,7 +65,7 @@ const source=readFileSync(require('node:path').join(__dirname,'../inbox/worker.m
  function device(initial=[],fresh=false,saved=null){
   let notes=initial,online=true,busy=false,c=null
   const a={notes:()=>notes,clearDemo:()=>{notes=[]},busy:()=>busy,online:()=>online,status(){},persist:async()=>{c.localPersist();return true},
-   apply(n,id,place){const i=notes.findIndex(x=>x.id===id);if(!n){if(i>=0)notes.splice(i,1);return}if(place){n.x=100+notes.length*50;n.y=200}if(i>=0)notes[i]=n;else notes.push(n)}}
+   apply(n,id,place){const i=notes.findIndex(x=>x.id===id);if(!n){if(i>=0)notes.splice(i,1);return}if(place){n.x=100+notes.length*50;n.y=200;n.r=2;n.size=1}if(i>=0)notes[i]=n;else notes.push(n)}}
   c=new Sync(a,{auto:false,uid:()=>('n_test_'+(++ids)),send})
   c.init(saved,fresh);return {c,notes:()=>notes,online:v=>{online=v},busy:v=>{busy=v}}
  }
@@ -77,14 +77,23 @@ const source=readFileSync(require('node:path').join(__dirname,'../inbox/worker.m
  assert.equal(b.notes().find(n=>n.id===local.id).text,'既存のメモ')
  assert.ok(b.notes().some(n=>n.type==='photo')) // Received through original share API.
  const bCard=b.notes().find(n=>n.id===local.id)
- bCard.x=180;bCard.text='iPadから編集';b.c.localPersist();await b.c.run();await a.c.run()
+ assert.notEqual(bCard.x,22)
+ const oldRev=b.c.state.revs[local.id]
+ bCard.x=180;bCard.y=294;bCard.size=1.6;bCard.r=4;b.c.localPersist()
+ assert.equal(b.c.pendingCount,0);await b.c.run();assert.equal(b.c.state.revs[local.id],oldRev)
+ bCard.text='iPadから編集';b.c.localPersist();await b.c.run();await a.c.run()
  assert.equal(a.notes().find(n=>n.id===local.id).text,'iPadから編集')
- assert.equal(a.notes().find(n=>n.id===local.id).x,180)
+ assert.equal(a.notes().find(n=>n.id===local.id).x,22)
+ assert.equal(a.notes().find(n=>n.id===local.id).y,55)
+ assert.equal(b.notes().find(n=>n.id===local.id).x,180)
+ assert.equal(b.notes().find(n=>n.id===local.id).size,1.6)
+ console.log('PASS device-local position, angle, size and shared card text; layout-only edits generate no cloud write')
  const aCard=a.notes().find(n=>n.id===local.id)
  a.online(false);aCard.text='オフラインで編集';a.c.localPersist();await a.c.run()
  assert.equal(a.c.pendingCount,1)
  a.online(true);await a.c.run();await b.c.run()
  assert.equal(b.notes().find(n=>n.id===local.id).text,'オフラインで編集')
+ assert.deepEqual(['x','y','r','size'].map(k=>b.notes().find(n=>n.id===local.id)[k]),[180,294,4,1.6])
  a.notes().find(n=>n.id===local.id).text='端末Aの変更';b.notes().find(n=>n.id===local.id).text='端末Bの変更';a.c.localPersist();b.c.localPersist()
  await a.c.run();await b.c.run();await b.c.run();await a.c.run()
  assert.ok(a.notes().some(n=>n.text==='端末Aの変更'));assert.ok(a.notes().some(n=>n.text==='端末Bの変更'))
