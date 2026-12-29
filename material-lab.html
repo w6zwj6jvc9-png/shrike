@@ -121,7 +121,7 @@ function drawTexture(kind,grain,photo){
   x.fillStyle=ring;x.beginPath();x.arc(px,py,rr,0,Math.PI*2);x.fill();
   x.fillStyle='#795b3d';x.beginPath();x.arc(px,py,rr*.69,0,Math.PI*2);x.fill();
   x.save();x.globalCompositeOperation='destination-out';x.beginPath();x.arc(px,py,rr*.53,0,Math.PI*2);x.fill();x.restore();
-  x.font='45px '+serif;x.fillText('自然の記録',112,69);x.font='30px '+serif;x.fillText('example.org ↗',112,148);
+  x.fillStyle='#3b2b21';x.font='45px '+serif;x.fillText('自然の記録',112,69);x.font='30px '+serif;x.fillText('example.org ↗',112,148);
  }
  x.restore();return t;
 }
