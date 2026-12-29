@@ -1,0 +1,13 @@
+{
+  "name": "shrike-inbox",
+  "main": "inbox/worker.mjs",
+  "compatibility_date": "2025-12-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "durable_objects": {
+    "bindings": [{ "name": "INBOX", "class_name": "ShrikeInbox" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShrikeInbox"] }
+  ]
+}
