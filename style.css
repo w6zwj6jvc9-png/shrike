@@ -1,42 +1,42 @@
 *{box-sizing:border-box}
-body{margin:0;color:#303931;background:#fcfaf3;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;--bottom:calc(24px + env(safe-area-inset-bottom));--top:calc(72px + env(safe-area-inset-top))}
+body{margin:0;color:#35312c;background:#f3efe6;font:16px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;--bottom:calc(24px + env(safe-area-inset-bottom));--top:calc(72px + env(safe-area-inset-top))}
 header,aside,nav,form div,button{display:flex;align-items:center}
 header{height:var(--top);padding:env(safe-area-inset-top) 3vw 0;gap:8px}
 strong{font: bold 32px Georgia;letter-spacing:-1px}
-header b{margin-left:16px;padding-left:24px;border-left:1px solid #ddd8ce;font-size:15px}
-small{margin-left:auto;color:#5a7265;margin-right:10px}
+header b{margin-left:16px;padding-left:24px;border-left:1px solid #d4c9b8;font-size:15px}
+small{margin-left:auto;color:#625f53;margin-right:10px}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;justify-content:center;min-width:44px;min-height:44px;border-radius:12px;touch-action:manipulation}
 button:disabled{opacity:.38}
 button:hover{background:#8882}
 svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-main{position:absolute;inset:var(--top) 0 0;overflow:hidden;touch-action:none;background:url(cork.jpg) center/520px;box-shadow:inset 0 4px 14px #52371830}
+main{position:absolute;inset:var(--top) 0 0;overflow:hidden;touch-action:none;background:#998b79 url(weathered-wood.webp) center/960px auto repeat;box-shadow:inset 0 3px 10px #30271c26}
 #board{transform-origin:0 0}
-article{position:absolute;width:260px;background:linear-gradient(165deg,#fff3b7,#ffeba2);padding:32px 24px 24px;box-shadow:1px 3px 4px #45280638,2px 9px 14px #45280625;white-space:pre-wrap;overflow-wrap:anywhere;cursor:grab;line-height:1.9;border-radius:2px}
-article:before{content:"";position:absolute;top:7px;left:48%;width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 33% 22%,#fff9,transparent 34%),var(--pin,#bf5138);box-shadow:inset -2px -3px 3px #0003,1px 3px 3px #3219}
+article{position:absolute;width:260px;background:linear-gradient(165deg,#f6ebd3,#e9dbc0);padding:32px 24px 24px;box-shadow:1px 3px 4px #261f1938,2px 9px 14px #261f1929;white-space:pre-wrap;overflow-wrap:anywhere;cursor:grab;line-height:1.9;border-radius:2px}
+article:before{content:"";position:absolute;top:7px;left:48%;width:12px;height:12px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#bcb4a0 0%,#797064 28%,#4d4840 62%,#35322e 100%);box-shadow:inset -2px -3px 3px #0003,1px 3px 3px #3219}
 article b{display:block;font-size:20px;margin-bottom:10px}
 article em{display:block;font:14px/1.6 sans-serif;margin-top:12px;opacity:.8}
-.photo{text-align:center;padding:12px 12px 15px;background:#fffdf6;width:290px;font-size:15px}
+.photo{text-align:center;padding:12px 12px 15px;background:#f8f4e9;width:290px;font-size:15px}
 .photo img{width:100%;display:block;margin-bottom:9px;max-height:360px;object-fit:contain}
-.quote{background:#dce6cd;font:19px/1.8 serif;padding-top:21px}
-.quote i{display:block;font:bold 54px/.85 Georgia;color:#58745a}
-.link{background:#dceaf0}
-.link svg{color:#416579}
-.link a{color:#395c70;display:block;font-size:15px}
-.peach{background:#ffdbbf}
-nav,aside{position:fixed;bottom:var(--bottom);padding:5px;background:#fffdf6;border-radius:17px;box-shadow:0 4px 14px #492d1838}
+.quote{background:#e1dfd3;font:19px/1.8 serif;padding-top:21px}
+.quote i{display:block;font:bold 54px/.85 Georgia;color:#766d5e}
+.link{background:#ddd8cc}
+.link svg{color:#645a4d}
+.link a{color:#52473b;display:block;font-size:15px}
+.peach{background:#d9b99e}
+nav,aside{position:fixed;bottom:var(--bottom);padding:5px;background:#f8f4e9;border-radius:17px;box-shadow:0 4px 14px #2f251d38}
 aside{left:24px;bottom:calc(var(--bottom) + 10px);font-size:22px}
 #scale{font:bold 14px sans-serif;width:62px}
-nav{left:50%;transform:translateX(-50%);background:#283f36;color:white;padding:7px 10px;border-radius:22px}
+nav{left:50%;transform:translateX(-50%);background:#39332e;color:white;padding:7px 10px;border-radius:22px}
 nav button{flex-direction:column;width:84px;height:62px;gap:4px;font-size:12px}
 nav button:hover{background:#fff2}
-dialog{width:min(92%,420px);border:none;border-radius:20px;padding:24px;background:#fffdf6;color:inherit}
-dialog::backdrop{background:#19241f66}
+dialog{width:min(92%,420px);border:none;border-radius:20px;padding:24px;background:#f8f4e9;color:inherit}
+dialog::backdrop{background:#30292366}
 form div{justify-content:space-between}
 textarea,input{font:inherit;width:100%;padding:10px;border:1px solid #ccc;border-radius:10px;margin:8px 0}
 textarea{height:155px}
 #preview{max-width:100%;max-height:22vh}
-#save,#guide button{background:#283f36;color:white;padding:8px 22px;margin-left:auto}
-#removeNote{color:#ad3827}
+#save,#guide button{background:#39332e;color:white;padding:8px 22px;margin-left:auto}
+#removeNote{color:#a63d2d}
 [hidden]{display:none}
 @media(max-width:760px){
 body{--top:calc(60px + env(safe-area-inset-top));--bottom:calc(13px + env(safe-area-inset-bottom))}
@@ -48,20 +48,20 @@ article{touch-action:none;-webkit-touch-callout:none}.link a{padding:6px 0} .pho
 
 
 /* Paper gestures: the moving card follows the finger, while the red track
-   stays on the cork. The pin and paper lift together for a held drag. */
+   stays on the board. The pin and paper lift together for a held drag. */
 article{transform-origin:50% 50%;-webkit-tap-highlight-color:transparent;transition:box-shadow 130ms ease}
-article.is-lifted{z-index:22;cursor:grabbing;box-shadow:2px 7px 10px #45280650,4px 20px 28px #45280636}
+article.is-lifted{z-index:22;cursor:grabbing;box-shadow:2px 7px 10px #261f1950,4px 20px 28px #261f1936}
 article.is-swiping,article.is-settling,article.is-deleting{z-index:21;will-change:transform,opacity}
 article.is-deleting{pointer-events:none}
-.swipe-track{position:absolute;top:0;left:0;z-index:20;display:flex;align-items:center;justify-content:flex-end;padding-right:var(--track-inset,14px);border-radius:3px;background:#ad3827;opacity:0;color:#fffdf6;pointer-events:none;transition:background-color 90ms ease}
+.swipe-track{position:absolute;top:0;left:0;z-index:20;display:flex;align-items:center;justify-content:flex-end;padding-right:var(--track-inset,14px);border-radius:3px;background:#a63d2d;opacity:0;color:#f8f4e9;pointer-events:none;transition:background-color 90ms ease}
 .swipe-track svg{width:var(--track-icon,25px);height:var(--track-icon,25px);stroke-width:1.8;transform:scale(.87);transition:transform 100ms cubic-bezier(.2,.8,.2,1)}
-.swipe-track.is-armed{background:#912b20}
+.swipe-track.is-armed{background:#8d3023}
 .swipe-track.is-armed svg{transform:scale(1.12)}
 @media(prefers-reduced-motion:reduce){article,.swipe-track,.swipe-track svg{transition:none}}
 
 /* Each object has a distinct response: a pinned note compresses immediately,
    lifting is lighter than board movement, and controls spring back quickly. */
-article.is-pressed{box-shadow:1px 1px 2px #45280635,1px 4px 6px #45280620;transition:box-shadow 70ms ease-out}
+article.is-pressed{box-shadow:1px 1px 2px #261f1935,1px 4px 6px #261f1920;transition:box-shadow 70ms ease-out}
 article.is-lifted{transition:box-shadow 105ms ease-out;will-change:transform}
 button{transition:transform 105ms cubic-bezier(.2,.8,.25,1),background-color 100ms ease}
 button:not(:disabled):active{transform:scale(.945);transition-duration:55ms}
