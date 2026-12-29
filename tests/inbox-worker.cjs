@@ -95,6 +95,13 @@ const source=readFileSync(require('node:path').join(__dirname,'../inbox/worker.m
  assert.equal(b.notes().find(n=>n.id===local.id).spiked,false)
  assert.equal(b.notes().find(n=>n.id===local.id).x,180)
  console.log('PASS spike protection syncs in both directions without moving either device layout')
+ const dated=Date.now()-2000;
+ Object.assign(b.notes().find(n=>n.id===local.id),{createdAt:dated,backSource:'https://example.test/source',backText:'iPadの裏面'});
+ b.c.localPersist();await b.c.run();await a.c.run()
+ const received=a.notes().find(n=>n.id===local.id);assert.equal(received.createdAt,dated);assert.equal(received.backSource,'https://example.test/source');assert.equal(received.backText,'iPadの裏面');assert.equal(received.x,22)
+ received.backText='スマホの裏面';a.c.localPersist();await a.c.run();await b.c.run()
+ assert.equal(b.notes().find(n=>n.id===local.id).backText,'スマホの裏面');assert.equal(b.notes().find(n=>n.id===local.id).x,180)
+ console.log('PASS reverse face and collection date sync between independent device layouts')
  const aCard=a.notes().find(n=>n.id===local.id)
  a.online(false);aCard.text='オフラインで編集';a.c.localPersist();await a.c.run()
  assert.equal(a.c.pendingCount,1)

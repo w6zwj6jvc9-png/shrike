@@ -71,7 +71,7 @@ function texture(card,w,h){
  ctx.setTransform(c.width/w,0,0,c.height/h,0,0);
  const kind=card.note.type,mat=colors[kind],clone=card.cloneNode(true);
  clone.className=kind+' '+(card.note.color||'');
- clone.querySelectorAll('.paper-flex,.archive-mesh').forEach(el=>el.remove());
+ clone.querySelectorAll('.paper-flex,.archive-mesh,.card-corner,.card-back,.bundle-share').forEach(el=>el.remove());
  clone.style.cssText='position:absolute;left:-12000px;top:0;width:'+w+'px;height:'+h+'px;transform:none;visibility:hidden;pointer-events:none;box-shadow:none;';
  document.body.append(clone);
  try{

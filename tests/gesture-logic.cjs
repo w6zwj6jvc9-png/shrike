@@ -15,7 +15,7 @@ class El {
  replaceChildren(){this.children.forEach(el=>{if(el instanceof El)el.parent=null});this.children=[]}
  querySelector(q){if(q==='form')return this.form;throw Error('unsupported query '+q)}
  querySelectorAll(q){return this.children.filter(el=>el instanceof El&&el.matches(q))}
- matches(q){if(q==='a')return this.tagName==='A';if(q.startsWith('article'))return this.tagName==='ARTICLE'&&(!q.includes(':not')||!this.classList.contains('is-deleting'));return false}
+ matches(q){if(q.startsWith('.'))return this.classList.contains(q.slice(1));if(q==='a')return this.tagName==='A';if(q.startsWith('article'))return this.tagName==='ARTICLE'&&(!q.includes(':not')||!this.classList.contains('is-deleting'));return false}
  closest(q){return this.matches(q)?this:this.parent?.closest(q)||null}
  cloneNode(deep=false){const e=new El(this.tagName.toLowerCase());e.className=this.className;e.textContent=this.textContent;if(deep)for(const c of this.children)e.append(c instanceof El?c.cloneNode(true):c);return e}
  setAttribute(){}
@@ -384,5 +384,54 @@ down(head);move(head,320,200);up(head,320,200);assert.equal(moving.spiked,true);
 elements.tidy.click();assert.equal(noteCount(),2);assert.equal(run('bundles.length'),1);
 elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
 console.log('PASS spiking a bundle retains every member through cleanup; undo restores all cards');
+
+// Full v25 UI in an independent board, ensuring old tests remain exact.
+const api=require('../card-sharing.js')
+const rearIds=['backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
+const e2=Object.fromEntries([...ids,...rearIds].map(id=>[id,new El(id.endsWith('Dialog')||id==='guide'||id==='editor'?'dialog':'div')]))
+const main2=new El('main'),area2=new El('textarea'),nav2=new El('nav');main2.append(e2.board)
+const d2={querySelector:q=>({main:main2,textarea:area2,nav:nav2,...Object.fromEntries([...ids,...rearIds].map(id=>['#'+id,e2[id]]))})[q],createElement:t=>new El(t)}
+const shared=[],navi={share:async data=>{shared.push(data)},canShare:()=>true,clipboard:{writeText:async text=>shared.push({copied:text})}}
+const ctx2=vm.createContext({...e2,document:d2,location:{href:'https://local.test/shrike/'},navigator:navi,URL,File,AbortController,innerWidth:390,indexedDB:{open:()=>({})},
+ window:{matchMedia:()=>({matches:reduced}),ShrikeShare:api},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,crypto:require('node:crypto').webcrypto,confirm:()=>true,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
+vm.runInContext(js,ctx2)
+const r2=s=>vm.runInContext(s,ctx2)
+r2("boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));X=Y=0;z=1;db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+const first=()=>e2.board.children.find(el=>el.note===r2('notes[0]'))
+let sheet=first(),corner=sheet._corner
+const pos=[sheet.note.x,sheet.note.y,sheet.note.r,sheet.note.size]
+function cornerEvent(x,y){return {button:0,pointerId:1,clientX:x,clientY:y,preventDefault(){},stopPropagation(){}}}
+corner.onpointerdown(cornerEvent(220,220));corner.onpointerup(cornerEvent(198,185))
+assert.equal(sheet.classList.contains('is-flipped'),true);assert.ok(sheet._backPanel)
+assert.equal(sheet._frontContent[0].inert,true);assert.equal(r2('gesture'),null);assert.deepEqual([sheet.note.x,sheet.note.y,sheet.note.r,sheet.note.size],pos)
+corner.onclick({detail:1,stopPropagation(){}});assert.equal(sheet.classList.contains('is-flipped'),true)
+console.log('PASS corner swipe flips once without changing card geometry or moving the board')
+main2.onpointerdown(event(sheet,180,160));main2.onpointerup(event(sheet,180,160))
+assert.equal(e2.backDialog.open,true)
+e2.backSource.value='https://example.test/reference';e2.backText.value='裏面に追記した補足'
+e2.backDialog.form.onsubmit({preventDefault(){}})
+assert.equal(saved.notes[0].backSource,'https://example.test/reference');assert.equal(saved.notes[0].backText,'裏面に追記した補足')
+assert.equal(first().classList.contains('is-flipped'),true);assert.equal(first().note.text,sheet.note.text)
+e2.undo.click();assert.equal(first().note.backText,'')
+console.log('PASS back face edits persist and undo without rewriting the front')
+r2("notes[0].backText='感想';notes[0].backSource='https://example.test/reference';render()")
+await r2('shareCards([notes[0]])')
+assert.ok(shared.at(-1).text.includes('週末のやること'));assert.ok(shared.at(-1).text.includes('感想'));assert.ok(shared.at(-1).text.includes('https://example.test/reference'))
+assert.equal(e2.shareDialog.open,false)
+console.log('PASS single memo shares the front, provenance and reverse note in one native action')
+r2("notes[1].extra='data:image/png;base64,AAAA';notes[1].backText='写真の補足';bundles=[{ids:[notes[0].id,notes[1].id],open:true}];render()")
+assert.ok(e2.board.children.find(el=>el.note===r2('notes[1]')).children.some(el=>el.classList.contains('bundle-share')))
+await r2('shareCards(bundleNotes(bundles[0]))')
+assert.equal(e2.shareDialog.open,true);assert.equal(r2('shareSession.files.length'),1)
+assert.ok(e2.sharePreview.value.includes('写真の補足'));assert.ok(e2.sharePreview.value.includes('週末のやること'))
+await r2('sendPrepared(false)')
+assert.ok(shared.at(-1).files[0].name==='shrike-image-01.png');assert.equal(shared.at(-1).files[0].type,'image/png')
+assert.deepEqual([...new Uint8Array(await shared.at(-1).files[0].arrayBuffer())],[0,0,0])
+assert.equal(e2.shareDialog.open,false);assert.equal(r2('notes.length'),4)
+console.log('PASS bundle share includes all members, actual original image bytes, captions and back information')
+const failedPlan=api.format([{type:'photo',text:'取得できない画像',extra:'data:text/plain,not-an-image'},{type:'quote',text:'引用',extra:'https://example.test/book',backText:'補足'}])
+const prepared=await api.prepare(failedPlan,'https://local.test/shrike/',new AbortController().signal)
+assert.deepEqual(prepared.unavailable,[1]);assert.equal(prepared.files.length,0);assert.ok(prepared.text.includes('引用'));assert.ok(prepared.text.includes('https://example.test/book'))
+console.log('PASS unavailable images do not discard text, sources, or other cards')
 
 })().catch(e=>{console.error(e);process.exitCode=1})

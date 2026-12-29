@@ -78,7 +78,7 @@ function toggleBundle(g){
    x+=w;rowHeight=Math.max(rowHeight,h)
   }
   g.open=true
- }else g.open=false
+ }else{g.open=false;for(const id of g.ids)flippedCards.delete(id)}
  render();persist()
 }
 function detachFrom(n,prune=true){
@@ -149,6 +149,192 @@ if(tidy){
   notes=notes.filter(n=>n.spiked);cleanBundles();render();persist()
  }
 }
+const sharing=window.ShrikeShare
+const backDialog=document.querySelector('#backDialog'),shareDialog=document.querySelector('#shareDialog')
+const flippedCards=new Set()
+const flipEnabled=!!(sharing&&backDialog&&shareDialog)
+const shareGlyph='M12 15V3 M8 7l4-4 4 4 M7 10H4v11h16V10h-3'
+const editGlyph='M4 15v5h5L21 8l-5-5L4 15 M14 5l5 5'
+let backCurrent=null,shareSession=null
+function controlButton(label,path,className,action){
+ const btn=document.createElement('button')
+ btn.type='button';btn.className='card-control '+className;btn.title=label;btn.setAttribute('aria-label',label)
+ if(path)btn.innerHTML=icon(path)
+ btn.onclick=e=>{e?.stopPropagation();action()}
+ return btn
+}
+function setFace(card,back){
+ const n=card.note
+ card.classList.toggle('is-flipped',back)
+ for(const child of card._frontContent||[]){
+  child.inert=back
+  child.setAttribute('aria-hidden',String(back))
+ }
+ card._backPanel?.remove();card._backPanel=null
+ if(card._corner){
+  card._corner.title=back?'表に戻す':'裏返す'
+  card._corner.setAttribute('aria-label',card._corner.title)
+  card._corner.setAttribute('aria-pressed',String(back))
+ }
+ if(!back)return
+ const panel=document.createElement('div');panel.className='card-back'
+ const top=document.createElement('div');top.className='back-details'
+ function row(cls,value){
+  const el=document.createElement('div');el.className=cls;el.textContent=value;top.append(el)
+ }
+ const date=sharing.dateLabel(n.createdAt)
+ row('back-date',date?'採集日 '+date:'採集日未記録')
+ const from=sharing.sources(n)
+ if(from.length)row('back-source',from.join(' · '))
+ row('back-note',n.backText?.trim()||'補足を書く')
+ panel.append(top)
+ const actions=document.createElement('div');actions.className='back-actions'
+ actions.append(controlButton('裏面を編集',editGlyph,'back-edit',()=>editBack(n)),controlButton('カードを共有',shareGlyph,'back-share',()=>shareCards([n])))
+ panel.append(actions);card.append(panel);card._backPanel=panel
+}
+function flipCard(card){
+ if(gesture||!notes.includes(card.note)||folded(card.note))return
+ stopBoardGlide();clearSettle(card);restorePaper(card,false)
+ const back=!flippedCards.has(card.note.id)
+ if(back)flippedCards.add(card.note.id);else flippedCards.delete(card.note.id)
+ setFace(card,back)
+ if(!reducedMotion()&&card.animate){
+  // A short perspective turn. The saved position and contact geometry never change.
+  const base=noteTransform(card.note),angle=back?-78:78
+  const a=card.animate([{transform:base+' perspective(620px) rotateY('+angle+'deg)'},{transform:base+' perspective(620px) rotateY(0deg)'}],{duration:180,easing:'cubic-bezier(.14,.75,.3,1)'})
+  card._flipAnimation=a
+  a.onfinish=()=>{if(card._flipAnimation===a)card._flipAnimation=null}
+ }
+}
+function installCorner(card){
+ const corner=controlButton('裏返す',null,'card-corner',()=>flipCard(card))
+ let start=null
+ corner.onpointerdown=e=>{
+  if(e.button!==0||gesture||start)return
+  e.stopPropagation();e.preventDefault()
+  start={id:e.pointerId,x:e.clientX,y:e.clientY}
+  try{corner.setPointerCapture(e.pointerId)}catch{}
+  corner.classList.add('corner-held')
+ }
+ corner.onpointermove=e=>{
+  if(start?.id!==e.pointerId)return
+  corner.classList.toggle('corner-held',e.clientY<start.y+15&&e.clientX<start.x+15)
+ }
+ corner.onpointerup=e=>{
+  if(start?.id!==e.pointerId)return
+  const dx=e.clientX-start.x,dy=e.clientY-start.y
+  start=null;corner.classList.remove('corner-held')
+  e.preventDefault();e.stopPropagation()
+  if(Math.hypot(dx,dy)<12||(Math.hypot(dx,dy)>=22&&dx<18&&dy<18&&(dx<-16||dy<-16)))flipCard(card)
+ }
+ corner.onpointercancel=corner.onlostpointercapture=()=>{start=null;corner.classList.remove('corner-held')}
+ // Pointer activation is handled above, so the generated click cannot flip twice.
+ corner.onclick=e=>{e?.stopPropagation();if(!e||e.detail===0)flipCard(card)}
+ card.append(corner);card._corner=corner
+}
+function editBack(n){
+ if(!flipEnabled||!notes.includes(n))return
+ stopBoardGlide()
+ backCurrent=n
+ backDate.textContent=sharing.dateLabel(n.createdAt)||'未記録'
+ const original=sharing.nativeSource(n)
+ backOriginal.textContent=original||'なし'
+ backSource.value=n.backSource||''
+ backText.value=n.backText||''
+ if(!backDialog.open)backDialog.showModal()
+}
+if(flipEnabled){
+ backCancel.onclick=()=>backDialog.close()
+ backDialog.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  if(!backCurrent||!notes.includes(backCurrent)){backDialog.close();return}
+  const note=backCurrent,source=backSource.value.trim(),body=backText.value.trim()
+  if((note.backSource||'')!==source||(note.backText||'')!==body){
+   remember({backs:[{note,source:note.backSource||'',text:note.backText||''}]})
+   note.backSource=source;note.backText=body
+   backDialog.close();render();persist()
+  }else backDialog.close()
+ }
+ backDialog.onclose=()=>{backCurrent=null}
+ shareClose.onclick=()=>shareDialog.close()
+ shareDialog.onclose=()=>{
+  if(!shareSession)return
+  shareSession.abort.abort()
+  for(const url of shareSession.urls)URL.revokeObjectURL(url)
+  shareSession=null
+ }
+ shareCopy.onclick=async()=>{
+  try{await navigator.clipboard.writeText(sharePreview.value);shareStatus.textContent='文章をコピーしました'}
+  catch{sharePreview.focus();sharePreview.select?.();shareStatus.textContent='選択した文章をコピーしてください'}
+ }
+ shareNative.onclick=()=>sendPrepared(false)
+ shareImages.onclick=()=>sendPrepared(true)
+}
+function canNative(data){
+ if(typeof navigator.share!=='function')return false
+ try{return !navigator.canShare||navigator.canShare(data)}catch{return false}
+}
+async function shareCards(items){
+ if(!flipEnabled)return
+ const selected=items.filter(n=>notes.includes(n))
+ if(!selected.length)return
+ stopBoardGlide()
+ const plan=sharing.format(selected)
+ const title=selected.length===1?'カードを共有':'束を共有（'+selected.length+'枚）'
+ // Keep the fast path synchronous until the browser opens its system share sheet.
+ if(!plan.photos.length&&plan.text&&canNative({text:plan.text})){
+  try{await navigator.share({text:plan.text});return}
+  catch(e){if(e?.name==='AbortError')return}
+ }
+ return openShare(plan,title)
+}
+function shareLink(file,session){
+ const a=document.createElement('a'),url=URL.createObjectURL(file)
+ session.urls.push(url);a.href=url;a.download=file.name;a.textContent=file.name
+ shareDownloads.append(a)
+}
+function updateShare(session){
+ if(session!==shareSession||!shareDialog.open)return
+ const {files,text,unavailable}=session
+ const combined=files.length>0&&canNative({text,files}),textOnly=!!text&&canNative({text}),imagesOnly=files.length>0&&canNative({files})
+ shareNative.hidden=!(combined||textOnly)
+ shareNative.textContent=combined?'共有':'文章を共有'
+ shareNative.disabled=false
+ shareImages.hidden=combined||!imagesOnly
+ shareCopy.disabled=!text
+ shareStatus.textContent=(files.length?files.length+'枚の画像を準備しました。':'')+
+  (unavailable.length?' 画像 '+unavailable.join('、')+' は取得できませんでした。URLがある場合は文章に含めています。':'')+
+  (files.length&&!combined?' 文章と画像は別々に共有・保存してください。':'')
+ if(!shareStatus.textContent)shareStatus.textContent=shareNative.hidden?'文章をコピーして使えます。':''
+ shareDownloads.replaceChildren()
+ for(const file of files)shareLink(file,session)
+ if(text&&typeof File!=='undefined')shareLink(new File([text],'shrike.txt',{type:'text/plain;charset=utf-8'}),session)
+}
+async function openShare(plan,title){
+ if(shareSession){shareSession.abort.abort();for(const url of shareSession.urls)URL.revokeObjectURL(url)}
+ const session={text:plan.text,files:[],unavailable:[],urls:[],abort:new AbortController()}
+ shareSession=session
+ shareTitle.textContent=title;sharePreview.value=plan.text
+ shareStatus.textContent=plan.photos.length?'画像を準備しています…':''
+ shareNative.hidden=true;shareNative.disabled=true;shareImages.hidden=true;shareCopy.disabled=!plan.text
+ shareDownloads.replaceChildren()
+ if(!shareDialog.open)shareDialog.showModal()
+ if(plan.photos.length){
+  try{Object.assign(session,await sharing.prepare(plan,location.href,session.abort.signal))}
+  catch{if(session.abort.signal.aborted)return;session.unavailable=plan.photos.map(p=>p.index)}
+ }
+ updateShare(session)
+}
+async function sendPrepared(imagesOnly){
+ const s=shareSession
+ if(!s)return
+ const mixed={text:s.text,files:s.files}
+ const data=imagesOnly?{files:s.files}:s.files.length&&canNative(mixed)?mixed:{text:s.text}
+ if(!canNative(data))return
+ try{await navigator.share(data);if(shareSession===s)shareDialog.close()}
+ catch(e){if(e?.name!=='AbortError'&&shareSession===s)shareStatus.textContent='共有できませんでした。文章のコピーやファイルの保存を試してください。'}
+}
+
 const request=indexedDB.open('shrike:'+new URL('.',location.href).pathname,1)
 request.onupgradeneeded=()=>request.result.createObjectStore('boards')
 function failed(){statusText.textContent='保存できません'}
@@ -211,6 +397,7 @@ function noteTransform(n,dx=0,dy=0,dr=0,s=1){
 function position(el,n){el.style.transform=noteTransform(n)}
 function render(){
  ensureBundleIds();cleanBundles()
+ for(const id of flippedCards)if(!notes.some(n=>n.id===id)||folded(notes.find(n=>n.id===id)))flippedCards.delete(id)
  for(const el of [...board.children])if(el.note)clearSettle(el)
  board.replaceChildren()
  notes.forEach(n=>{
@@ -272,6 +459,10 @@ function render(){
     }
    }else add('div',n.text).className='memo-body'
   }
+  if(flipEnabled){
+   el._frontContent=[...el.children]
+   for(const child of el._frontContent)child.classList.add('card-face-content')
+  }
   const group=bundleFor(n),head=group&&topOf(group)===n
   if(group&&!group.open&&!head)el.classList.add('bundle-hidden')
   if(group&&head){
@@ -283,12 +474,17 @@ function render(){
    btn.type='button';btn.className='bundle-toggle'+(group.open?' bundle-open':'')
    btn.title=group.open?'束を閉じる':'束を広げる'
    btn.setAttribute('aria-label',btn.title+' '+group.ids.length+'枚')
-   btn.onclick=e=>{e.stopPropagation();toggleBundle(bundleFor(n))}
+   btn.onclick=e=>{e?.stopPropagation();toggleBundle(bundleFor(n))}
+   if(flipEnabled&&group.open)el.append(controlButton('束を共有',shareGlyph,'bundle-share',()=>{const g=bundleFor(n);if(g)shareCards(bundleNotes(g))}))
   }
   if(hasSpike(n)){
    el.classList.add('is-spiked')
    const spike=add('span');spike.className='spike-mark'
    spike.setAttribute('aria-label','刺して保存')
+  }
+  if(flipEnabled&&!folded(n)){
+   installCorner(el)
+   setFace(el,flippedCards.has(n.id))
   }
   board.append(el)
  })
@@ -554,7 +750,7 @@ function placeNewCards(items,spot){
  }
 }
 function storeCapture(items,spot){
- const added=items.map((n,i)=>({...n,size:defaultCardSize(n.type),x:spot.x-130,y:spot.y-30,r:tilt(notes.length+i,n.type)}))
+ const added=items.map((n,i)=>({...n,createdAt:n.createdAt||Date.now(),size:defaultCardSize(n.type),x:spot.x-130,y:spot.y-30,r:tilt(notes.length+i,n.type)}))
  notes.push(...added)
  render()
  placeNewCards(added,spot)
@@ -672,7 +868,7 @@ editor.querySelector('form').onsubmit=e=>{
  }
  const isNew=!notes.includes(current),spot=isNew?swatchSpot():null
  if(isNew){
-  current.x=spot.x-130;current.y=spot.y-30;current.r=tilt(notes.length,editType)
+  current.x=spot.x-130;current.y=spot.y-30;current.r=tilt(notes.length,editType);current.createdAt=Date.now()
   notes.push(current)
  }
  const previousSize=noteSize(current),nextSize=isNew||sizeEdited?Number(cardSize.value)/100:previousSize
@@ -726,6 +922,7 @@ undo.onclick=()=>{
  if(entry.bulk){
   const byId=new Map(notes.map(n=>[n.id,n]));notes=[...entry.bulk.map(n=>byId.get(n.id)||n),...notes.filter(n=>!entry.bulk.some(v=>v.id===n.id))]
  }else if(entry.pins){for(const p of entry.pins)if(notes.includes(p.note))p.note.spiked=p.spiked}
+ else if(entry.backs){for(const b of entry.backs)if(notes.includes(b.note)){b.note.backSource=b.source;b.note.backText=b.text}}
  else if(entry.layout){
   for(const state of entry.layout){
    if(!notes.includes(state.note))continue
@@ -1108,7 +1305,7 @@ function drawFlex(p){
  card.style.setProperty('--lift-shadow-y',(3+lift*.49).toFixed(2)+'px')
  card.style.setProperty('--lift-shadow-blur',(3+lift*.19).toFixed(2)+'px')
  card.style.setProperty('--lift-shadow-alpha',String(Math.min(.30,lift*.013)))
- if(mesh&&!reducedMotion()&&card.note.type!=='photo'&&!folded(card.note)&&!card.note.spiked){
+ if(mesh&&!reducedMotion()&&card.note.type!=='photo'&&!folded(card.note)&&!card.note.spiked&&!card.classList.contains('is-flipped')){
   const bend=Math.hypot(p.mx||0,p.my||0)
   if(held||bend*m.meshFlex>.012||lift>.6){
    if(p.flexLayer)clearFlex(p)
@@ -1116,7 +1313,7 @@ function drawFlex(p){
    if(result==='drawn'||result==='busy')return
   }else{clearFlex(p);return}
  }
- if(folded(card.note)||card.note.spiked)clearFlex(p);else drawLegacyFlex(p)
+ if(folded(card.note)||card.note.spiked||card.classList.contains('is-flipped'))clearFlex(p);else drawLegacyFlex(p)
 }
 function drawPaper(p){
  const {card}=p,n=card.note,c=pivotCorrection(p)
@@ -1191,6 +1388,7 @@ function aimPaper(p,target,profile,options={}){
 // Stop any previous animation at its current rendered coordinates, not at
 // its old destination. This lets a new finger interrupt moving paper.
 function clearSettle(card){
+ card._flipAnimation?.cancel();card._flipAnimation=null
  const p=card._paper
  if(p){
   if(p.job)motionEngine.remove(p.job)
@@ -1352,7 +1550,8 @@ function moveHeld(g,p,prev){
 function tapCard(g){
  if(folded(g.card.note)){toggleBundle(folded(g.card.note));return}
  restorePaper(g.card)
- if(g.link)g.link.click()
+ if(g.card.classList.contains('is-flipped'))editBack(g.card.note)
+ else if(g.link)g.link.click()
  else edit(g.card.note)
 }
 function clearCardGesture(g){
@@ -1420,7 +1619,7 @@ main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
- if(e.target.closest?.('.bundle-toggle'))return
+ if(e.target.closest?.('.bundle-toggle')||e.target.closest?.('.card-control'))return
  if(e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
  stopBoardGlide()
  const p=point(e)
@@ -1605,7 +1804,7 @@ if(window.ShrikeCloud&&syncDialog){
  cloudSync=new window.ShrikeCloud.Sync({
   notes:()=>notes,
   clearDemo:()=>{notes=[];deleted=[];render()},
-  busy:()=>!boardReady||!!gesture||!!coastFrame||editor.open||captureDialog.open||!!motionEngine.jobs.size,
+  busy:()=>!boardReady||!!gesture||!!coastFrame||editor.open||captureDialog.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
   online:()=>navigator.onLine!==false,
   persist:()=>persist(),
   status:showStatus,

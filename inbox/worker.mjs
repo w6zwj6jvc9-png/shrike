@@ -118,8 +118,8 @@ export class ShrikeInbox extends DurableObject {
       try { entry = normalize(await readJson(request)); }
       catch (e) { return json({ok:false,error:e.message === 'capture too large' ? 'capture_too_large' : 'invalid_capture'}, e.message === 'capture too large' ? 413 : 400); }
       this.sql.exec('INSERT OR IGNORE INTO captures(id, ts, payload) VALUES (?, ?, ?)', entry.id, now, JSON.stringify(entry));
-      const row = this.sql.exec('SELECT seq FROM captures WHERE id = ?', entry.id).one();
-      this.boardStore.capture(JSON.parse(this.sql.exec('SELECT payload FROM captures WHERE id=?',entry.id).one().payload));
+      const row = this.sql.exec('SELECT seq, ts, payload FROM captures WHERE id = ?', entry.id).one();
+      this.boardStore.capture({...JSON.parse(row.payload),createdAt:Number(row.ts)});
       await this.schedule();
       return json({ok:true,id:entry.id,seq:Number(row.seq)});
     }
@@ -141,7 +141,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return cors(new Response(null,{status:204}),origin);
     if (request.method === 'GET' && ['/', '/health'].includes(url.pathname)) {
-      return cors(json({ok:true,service:'shrike-inbox',protocol:2,spikeProtection:true,configured:typeof env.INBOX_TOKEN === 'string' && env.INBOX_TOKEN.length >= 32}),origin);
+      return cors(json({ok:true,service:'shrike-inbox',protocol:2,spikeProtection:true,cardBack:true,configured:typeof env.INBOX_TOKEN === 'string' && env.INBOX_TOKEN.length >= 32}),origin);
     }
     if (!((request.method === 'POST' && url.pathname === '/v1/capture') || (request.method === 'GET' && url.pathname === '/v1/inbox') ||
           (['GET','POST'].includes(request.method) && (url.pathname==='/v1/board'||url.pathname.startsWith('/v1/asset/'))))) {

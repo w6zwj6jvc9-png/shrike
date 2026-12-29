@@ -10,7 +10,7 @@ function num(v,d,l,h){if(v==null)return d;if(typeof v!=='number'||!Number.isFini
 function ref(v){if(!v||!ASSET_ID.test(v.id)||!Number.isInteger(v.parts)||v.parts<1||v.parts>MAX_PARTS||!Number.isInteger(v.length)||v.length<1||v.length>MAX_PART*MAX_PARTS||Math.ceil(v.length/MAX_PART)!==v.parts)fail();return {id:v.id,parts:v.parts,length:v.length}}
 function note(v){
  if(!v||!['memo','quote','link','photo'].includes(v.type))fail();
- const n={type:v.type,text:value(v.text,120000),x:num(v.x,0,-1e7,1e7),y:num(v.y,0,-1e7,1e7),r:num(v.r,0,-360,360),size:num(v.size,1,.55,2.25),pin:value(v.pin,32),color:v.color==='peach'?'peach':'',hasHeading:!!v.hasHeading,spiked:v.spiked===true};
+ const n={type:v.type,text:value(v.text,120000),x:num(v.x,0,-1e7,1e7),y:num(v.y,0,-1e7,1e7),r:num(v.r,0,-360,360),size:num(v.size,1,.55,2.25),pin:value(v.pin,32),color:v.color==='peach'?'peach':'',hasHeading:!!v.hasHeading,spiked:v.spiked===true,backText:value(v.backText,120000),backSource:value(v.backSource,8192),createdAt:num(v.createdAt,0,0,8640000000000000)};
  if(n.type==='link'){n.text=url(n.text);if(!n.text)fail();n.extra=value(v.extra,3000)}
  else if(n.type==='photo'){
   if(v.asset)n.asset=ref(v.asset);
@@ -43,7 +43,7 @@ export class BoardStore{
  }
  capture(e){
   const id='c_'+e.id;if(this.card(id))return;
-  this.write(id,note({type:e.type,text:e.text,extra:e.type==='photo'?e.image:e.type==='link'?e.title:e.source,x:0,y:0,r:0,size:{memo:1,quote:.95,link:.85,photo:1.08}[e.type],source:e.type==='photo'?e.source:undefined}),false,true);
+  this.write(id,note({type:e.type,text:e.text,extra:e.type==='photo'?e.image:e.type==='link'?e.title:e.source,x:0,y:0,r:0,size:{memo:1,quote:.95,link:.85,photo:1.08}[e.type],source:e.type==='photo'?e.source:undefined,createdAt:e.createdAt||0}),false,true);
  }
  prune(now,retention){this.sql.exec('DELETE FROM image_parts WHERE stamp <= ? AND NOT EXISTS (SELECT 1 FROM image_refs WHERE asset=image_parts.id)',now-retention)}
  complete(r){const v=this.sql.exec('SELECT COUNT(*) AS count, COALESCE(SUM(length(data)),0) AS total, COALESCE(MAX(part),-1) AS last FROM image_parts WHERE id=?',r.id).one();return Number(v.count)===r.parts&&Number(v.total)===r.length&&Number(v.last)===r.parts-1}
@@ -54,7 +54,7 @@ export class BoardStore{
    if(!Number.isSafeInteger(after)||after<0||!Number.isInteger(limit)||limit<1||limit>10)return j({ok:false,error:'invalid_cursor'},400);
    // Backfill captures already accepted by the previous server version.
    if(!this.sql.exec("SELECT name FROM board_migrations WHERE name='capture_v2'").toArray().length){
-    for(const row of this.sql.exec('SELECT payload FROM captures ORDER BY seq').toArray())this.capture(JSON.parse(row.payload));
+    for(const row of this.sql.exec('SELECT payload,ts FROM captures ORDER BY seq').toArray())this.capture({...JSON.parse(row.payload),createdAt:Number(row.ts)});
     this.sql.exec("INSERT OR IGNORE INTO board_migrations VALUES('capture_v2')");
    }
    const rows=this.sql.exec('SELECT * FROM board_cards WHERE rev>? ORDER BY rev LIMIT ?',after,limit+1).toArray();
@@ -65,7 +65,12 @@ export class BoardStore{
   try{input=await this.readJson(req);if(!CARD_ID.test(input.id)||!Number.isSafeInteger(input.base)||input.base<0||typeof input.deleted!=='boolean')fail();n=input.deleted?null:note(input.note)}
   catch{return j({ok:false,error:'invalid_card'},400)}
   const old=this.card(input.id);
-  if(n&&old?.note&&typeof input.note.spiked!=='boolean')n.spiked=old.note.spiked===true;
+  if(n&&old?.note){
+   // Preserve rear-face fields on older clients which don't know them.
+   if(typeof input.note.spiked!=='boolean')n.spiked=old.note.spiked===true;
+   for(const field of ['backText','backSource'])if(typeof input.note[field]!=='string')n[field]=old.note[field]||'';
+   if(old.note.createdAt>0)n.createdAt=old.note.createdAt;
+  }
   if(old&&old.deleted===input.deleted&&!old.pending&&JSON.stringify(old.note)===JSON.stringify(n))return j({ok:true,record:old});
   if((old?.rev||0)!==input.base)return j({ok:false,error:'conflict',record:old},409);
   if(n?.asset&&!this.complete(n.asset))return j({ok:false,error:'asset_incomplete'},400);

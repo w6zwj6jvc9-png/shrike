@@ -290,3 +290,60 @@ article.spike-armed{outline:2px solid #b4a080;outline-offset:3px}
 
 article.bundle-target{outline:1.5px solid #dfcc9e;outline-offset:4px}
 article>.bundle-toggle::before{content:'';position:absolute;inset:-7px}
+
+/* Reverse face: the original face stays in the layout, even when hidden.
+   A discreet paper corner is the only additional affordance on the front. */
+article>.card-corner {
+ position:absolute;right:0;bottom:0;z-index:9;width:42px;height:42px;min-width:0;min-height:0;
+ padding:0;border-radius:0;background:none;touch-action:none;cursor:grab;
+}
+article>.card-corner:hover{background:none}
+article>.card-corner::after{
+ content:"";position:absolute;right:3px;bottom:3px;width:14px;height:14px;
+ clip-path:polygon(100% 0,100% 100%,0 100%);
+ background:linear-gradient(135deg,#7f6c4850 0%,#8e7a5b75 50%,#e6d9bb 51%,#c2ad8c 100%);
+ filter:drop-shadow(-1px -1px 1px #241c1740);pointer-events:none;
+}
+article.photo>.card-corner::after{background:linear-gradient(135deg,#827056 48%,#c6ae85 51%,#aa8c63 100%)}
+article>.card-corner.corner-held::after{width:19px;height:19px}
+article.is-flipped>.card-corner::after{background:linear-gradient(135deg,#c9b28b 48%,#806748 51%,#9d8463 100%)}
+article.is-flipped{min-height:120px}
+article.is-flipped>.card-face-content{visibility:hidden;pointer-events:none}
+article.is-flipped>.card-back{
+ position:absolute;inset:4px;display:flex;flex-direction:column;justify-content:space-between;gap:3px;
+ padding:10px 13px 5px;z-index:4;overflow:hidden;text-align:left;
+ font:13px/1.42 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:#544533;
+ white-space:normal;background:linear-gradient(145deg,#e4d8bfbf,#dfceb7a0),url(shrike-paper.webp) center/384px auto;
+}
+article.is-flipped.photo>.card-back{inset:17px 5px 5px;background:linear-gradient(145deg,#ebdfcce8,#d9c8abe6),url(shrike-paper.webp) center/384px auto;border:1px solid #9b805b;border-radius:2px}
+article.is-flipped.link>.card-back{inset:5px 5px 5px 32px;background:none;padding-top:4px}
+article.is-flipped.quote>.card-back{background:none}
+article.is-flipped.memo.peach>.card-back{background:linear-gradient(145deg,#e8d1b6e0,#d8b99b88),url(shrike-paper.webp) center/384px auto}
+.back-details{flex:1;min-height:0;overflow:hidden}
+.back-date{color:#85735d;font-size:11px;line-height:1.35;margin-bottom:3px;font-variant-numeric:tabular-nums}
+.back-source{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#66533e;margin-bottom:2px}
+.back-note{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.back-actions{display:flex;align-items:center;gap:6px;flex:none}
+article .back-actions button{min-width:36px;width:36px;min-height:32px;height:32px;border-radius:5px;padding:5px;color:#5c4934;background:#7d674721;touch-action:manipulation}
+article .back-actions svg{width:17px;height:17px;stroke-width:1.7}
+article>.bundle-share{position:absolute;z-index:8;right:44px;top:5px;width:28px;height:26px;min-width:28px;min-height:26px;border-radius:4px;background:#736656;color:#fff7e6;padding:4px;border:1px solid #e6d9bf70}
+article>.bundle-share svg{width:16px;height:16px}
+article.is-flipped>.bundle-toggle,article.is-flipped>.bundle-share{top:4px}
+article.is-flipped:has(>.bundle-toggle)>.card-back{padding-top:28px}
+article .card-back button:active,article .bundle-share:active{opacity:.65}
+dialog .dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+#backDialog,#shareDialog{max-height:calc(100dvh - 30px);overflow:auto}
+#backDialog label{display:block;font-size:13px;margin-top:9px;color:#645643}
+#backDialog #backText{height:140px;resize:vertical}
+.back-record{font-size:12px;line-height:1.5;margin:0 0 16px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;overflow-wrap:anywhere}
+.back-record dt{color:#81715d}
+.back-record dd{min-width:0;margin:0;color:#493b2d}
+#sharePreview{height:clamp(120px,27vh,240px);resize:vertical}
+#shareStatus{font-size:12px;color:#745f45;min-height:1.5em;margin:3px 0 8px}
+#shareDialog textarea{user-select:text;-webkit-user-select:text}
+.share-actions{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap}
+.primary-action{background:#42372b;color:#f5ead7;padding:7px 20px;border-radius:7px;margin-left:auto}
+.primary-action:hover{background:#574738}
+.share-downloads{font-size:13px;margin-top:14px;border-top:1px solid #b8a68b75;padding-top:11px}
+#shareDownloads{display:flex;flex-direction:column;gap:4px;margin-top:8px;overflow-wrap:anywhere}
+#shareDownloads a{color:#67523a;text-decoration:underline;padding:5px 0}

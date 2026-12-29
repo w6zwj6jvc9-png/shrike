@@ -8,7 +8,7 @@ const PART=600000, INLINE=1100000;
 const uid=()=> 'n_'+crypto.randomUUID().replace(/-/g,'');
 const idOK=s=>typeof s==='string'&&/^[nc]_[A-Za-z0-9_-]{1,98}$/.test(s);
 function snapshot(n){
- const o={type:n.type,text:n.text||'',extra:n.extra||'',x:Number.isFinite(n.x)?n.x:0,y:Number.isFinite(n.y)?n.y:0,r:Number.isFinite(n.r)?n.r:0,size:Number.isFinite(n.size)?n.size:1,pin:n.pin||'',color:n.color||'',hasHeading:n.hasHeading===true,spiked:n.spiked===true};
+ const o={type:n.type,text:n.text||'',extra:n.extra||'',x:Number.isFinite(n.x)?n.x:0,y:Number.isFinite(n.y)?n.y:0,r:Number.isFinite(n.r)?n.r:0,size:Number.isFinite(n.size)?n.size:1,pin:n.pin||'',color:n.color||'',hasHeading:n.hasHeading===true,spiked:n.spiked===true,backText:n.backText||'',backSource:n.backSource||'',createdAt:Number.isFinite(n.createdAt)&&n.createdAt>0?n.createdAt:0};
  if(n.type==='photo'){o.aspect=n.aspect||0;o.remote=!!n.remote;if(n.source)o.source=n.source}
  if(n.type==='memo'||n.type==='quote')o.quoteSource=n.quoteSource||'';
  return o;
@@ -162,6 +162,9 @@ class Sync{
    // Preserve the device's exact layout, even for incoming content edits.
    for(const field of ['x','y','r','size'])n[field]=local[field];
    if(typeof n.spiked!=='boolean')n.spiked=local.spiked===true;
+   // Older servers do not send the rear face. Keep local data until upgraded.
+   for(const field of ['backText','backSource'])if(typeof n[field]!=='string')n[field]=local[field]||'';
+   if(!Number.isFinite(n.createdAt)||n.createdAt<=0)n.createdAt=local.createdAt||0;
   }
   this.a.apply(n,id,!!n&&!local);
  }
