@@ -913,14 +913,14 @@ async function importCapture(content,spot,options={}){
   return true
  }catch(err){statusText.textContent='取り込み不可';alert(err.message||'取り込みに失敗しました');return false}
 }
-let captureFallbackOptions={}
+let captureFallbackOptions={},captureFallbackBusy=false
 function openCapture(message,options={}){
  captureFallbackOptions=options
  if(editor.open||guide.open)return
  closeQuickComposer()
  // The fallback is an ordinary input so the system's long-press Paste remains available.
  captureMessage.textContent=message||'コピーした画像・文章・URLを貼り付けてください。'
- if(!captureDialog.open){captureText.value='';captureDialog.showModal()}
+ if(!captureDialog.open){captureText.value='';captureSave.hidden=true;captureDialog.showModal()}
  captureText.focus()
 }
 let clipboardBusy=false
@@ -931,33 +931,46 @@ async function readClipboard(){
   const items=await navigator.clipboard.read()
   for(const item of items){
    const type=item.types.find(t=>/^image\//i.test(t))
-   if(type){files.push(await item.getType(type));continue}
-   if(!html&&item.types.includes('text/html'))html=await (await item.getType('text/html')).text()
-   if(!text&&item.types.includes('text/plain'))text=await (await item.getType('text/plain')).text()
-   if(!uri&&item.types.includes('text/uri-list'))uri=await (await item.getType('text/uri-list')).text()
+   if(type){try{files.push(await item.getType(type));continue}catch{}}
+   if(!html&&item.types.includes('text/html'))try{html=await (await item.getType('text/html')).text()}catch{}
+   if(!text&&item.types.includes('text/plain'))try{text=await (await item.getType('text/plain')).text()}catch{}
+   if(!uri&&item.types.includes('text/uri-list'))try{uri=await (await item.getType('text/uri-list')).text()}catch{}
   }
  }else if(navigator.clipboard.readText)text=await navigator.clipboard.readText()
  else throw Error('read unsupported')
  return {files,html,text,uri}
 }
-async function fromClipboard(options={}){
+async function fromClipboard(options={},prepared=null){
  if(editor.open||guide.open||captureDialog.open||gesture||clipboardBusy||!boardReady)return false
  clipboardBusy=true;stopBoardGlide()
  capture.classList.add('is-reading')
  try{
-  const content=await readClipboard()
-  if(content.files.length||content.html||content.text||content.uri){
-   if(await importCapture(content,options.spot||swatchSpot(),{undo:true,...options}))return true
-  }
-  openCapture('取り込みたい内容をここにペーストしてください。',options)
- }catch{openCapture('読み取りが許可されない場合は、入力欄を長押ししてペーストしてください。',options)}
+  const content=prepared?await prepared:await readClipboard()
+  if(!content)throw Error('read unavailable')
+  if(content.files.length||content.html||content.text||content.uri)return await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})
+  statusText.textContent='クリップボードが空です'
+ }catch{openCapture('読み取りが許可されない場合は、入力欄にペーストするとそのまま追加します。',options)}
  finally{clipboardBusy=false;capture.classList.remove('is-reading')}
  return false
 }
 captureCancel.onclick=()=>captureDialog.close()
+async function finishCapturePaste(content){
+ if(captureFallbackBusy||!captureDialog.open)return false
+ captureFallbackBusy=true
+ const options=captureFallbackOptions
+ try{
+  const ok=await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})
+  if(ok&&captureDialog.open)captureDialog.close()
+  return ok
+ }finally{captureFallbackBusy=false}
+}
+captureText.oninput=e=>{
+ captureSave.hidden=!captureText.value.trim()
+ // Some iOS keyboards insert via native Paste without a ClipboardEvent.
+ if(e.inputType==='insertFromPaste'&&captureText.value.trim())finishCapturePaste({text:captureText.value})
+}
 captureDialog.querySelector('form').onsubmit=async e=>{
- e.preventDefault()
- if(await importCapture({text:captureText.value},captureFallbackOptions.spot||swatchSpot(),{undo:true,...captureFallbackOptions}))captureDialog.close()
+ e.preventDefault();return finishCapturePaste({text:captureText.value})
 }
 document.onpaste=async e=>{
  if(guide.open||syncDialog?.open||(quickComposer&&!quickComposer.hidden&&e.target===quickText))return
@@ -969,8 +982,8 @@ document.onpaste=async e=>{
  }
  if(!content.files.length&&!content.html&&!content.text&&!content.uri)return
  e.preventDefault()
- const options=captureDialog.open?captureFallbackOptions:{}
- if(await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})&&captureDialog.open)captureDialog.close()
+ if(captureDialog.open){await finishCapturePaste(content);return}
+ await importCapture(content,swatchSpot(),{undo:true})
 }
 function acceptsDrag(data){
  return Array.from(data?.types||[]).some(t=>['Files','text/html','text/plain','text/uri-list'].includes(t))
@@ -1935,6 +1948,7 @@ function endPointer(e,cancelled){
  }else if(g.mode==='pan'){
   if(!cancelled)movePan(g,point(e),last)
   if(g.changed){persist();if(!cancelled)startBoardGlide(g)}
+  else if(!cancelled&&!g.card&&Math.hypot(e.clientX-g.start.x,e.clientY-g.start.y)<SLOP)closeQuickComposer()
  }else{
   if(g.card)restorePaper(g.card)
   if(g.changed)persist()
@@ -1955,10 +1969,10 @@ main.onwheel=e=>{
 // Quick capture: screen-space paper under the finger, then an independent
 // flight to real board coordinates. No clipboard surveillance in the background.
 let capturePull=null,composePull=null,ignoreClipboardClick=false,ignoreComposeClick=false
-const quickMotion={detach:12,returnRadius:26,side:48,up:34,throwTime:.105,maxThrow:122}
+const quickMotion={detach:5,returnRadius:18,side:43,up:24,throwTime:.14,maxThrow:162}
 function captureOrigin(el){
  const r=el.getBoundingClientRect()
- return {x:r.left+(r.width||el.offsetWidth||44)/2,y:r.top+(r.height||el.offsetHeight||44)/2,vx:0,vy:0,scale:.58,angle:0}
+ return {x:r.left+(r.width||el.offsetWidth||44)/2,y:r.top+(r.height||el.offsetHeight||44)/2,vx:0,vy:0,scale:.82,angle:0}
 }
 function quickGhost(note){
  const ghost=document.createElement('div')
@@ -1999,8 +2013,9 @@ function launchArrival(n,origin,index=0){
  ghost.style.height=target.card.offsetHeight+'px'
  const start={...origin,x:origin.x+index*6,y:origin.y-index*5}
  const distance=Math.hypot(start.x-target.x,start.y-target.y)
- const duration=clamp(150+distance*.30+material.mass*17,175,320)
- const angle=start.angle||0,scale=start.scale||.58
+ const speed=Math.hypot(start.vx||0,start.vy||0)
+ const duration=clamp(85+distance*.18+material.mass*10-speed*.018,105,215)
+ const angle=start.angle||0,scale=start.scale||.82
  let elapsed=0,job
  function cancel(){
   ghost.remove();if(job)motionEngine.remove(job)
@@ -2015,31 +2030,38 @@ function launchArrival(n,origin,index=0){
   const end=arrivalTarget(n);if(!end){cancel();return false}
   elapsed+=Math.max(dt,real||0)
   const t=clamp(elapsed/duration,0,1),u=1-t
-  // A cubic release carries a bounded part of the actual fingertip velocity.
-  const mix=1-u*u*u
-  const impulse=t*u*u*(duration/1000)
-  const maxImpulse=Math.min(90,distance*.5+28)
-  const vx=clamp(start.vx||0,-1800,1800),vy=clamp(start.vy||0,-1800,1800)
+  // The release carries momentum all the way to contact, instead of
+  // creeping into the destination. Landing absorbs the remaining energy.
+  const mix=t*(.70+.30*t)
+  const impulse=Math.sin(Math.PI*t)*(duration/1000)*.32
+  const maxImpulse=Math.min(120,distance*.6+32)
+  const vx=clamp(start.vx||0,-2100,2100),vy=clamp(start.vy||0,-2100,2100)
   const x=start.x+(end.x-start.x)*mix+clamp(vx*impulse,-maxImpulse,maxImpulse)
-  const y=start.y+(end.y-start.y)*mix+clamp(vy*impulse,-maxImpulse,maxImpulse)-Math.sin(Math.PI*t)*Math.min(13,distance*.025)
-  const lean=Math.sin(Math.PI*t)*material.sway*(vx<0?-1:1)
-  const flex=Math.sin(Math.PI*t)*material.flex*.75
+  const y=start.y+(end.y-start.y)*mix+clamp(vy*impulse,-maxImpulse,maxImpulse)-Math.sin(Math.PI*t)*Math.min(20,distance*.04)
+  const lean=Math.sin(Math.PI*t)*material.sway*(vx<0?-1:1)*1.7
+  const flex=Math.sin(Math.PI*t)*material.flex*1.4
   paintQuick(ghost,x,y,scale+(end.scale-scale)*mix,angle+(end.angle-angle)*mix+lean,flex)
   if(t>=1){
    cancel()
    // The familiar material solver handles the last short settling phase.
    const card=end.card,p=paperFor(card)
-   if(material.flex>0&&!n.spiked){p.b=material.flex*.30;p.my=material.meshFlex*.23;p.vb=-material.flex*7;drawPaper(p);aimPaper(p,restingPaper(card),'land')}
+   const hit=clamp(.65+speed/2400,.65,1.45)
+   p.s=1-(n.type==='photo'?.006:n.type==='link'?.013:.023)*hit
+   p.r=(n.r||0)+material.sway*.48*hit*(start.vx<0?-1:1)
+   if(!n.spiked){p.b=material.flex*.64*hit;p.my=material.meshFlex*.55*hit;p.vb=-material.flex*12}
+   drawPaper(p);aimPaper(p,restingPaper(card),'land')
    return false
   }
   return true
  }
  motionEngine.add(job)
 }
-function beginPull(e,el){
- const origin=captureOrigin(el),p={id:e.pointerId,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,time:e.timeStamp||0,history:[],origin,detached:false,ghost:null}
+function beginPull(e,el,originEl=el){
+ const origin=captureOrigin(originEl),p={id:e.pointerId,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,time:e.timeStamp||0,history:[],origin,detached:false,ghost:null}
  p.history.push({x:p.x,y:p.y,t:p.time})
- try{el.setPointerCapture(e.pointerId)}catch{}
+ p.offsetX=origin.x-p.sx;p.offsetY=origin.y-p.sy
+ if(originEl!==el){p.offsetX=clamp(p.offsetX,-100,100);p.offsetY-=24;p.composer=true}else{p.offsetX=clamp(origin.x,92,Math.max(92,innerWidth-92))-p.sx;p.offsetY=-38}
+ if(e.pointerType!=='direct-touch')try{el.setPointerCapture(e.pointerId)}catch{}
  return p
 }
 function samplePull(p,e){
@@ -2052,20 +2074,44 @@ function samplePull(p,e){
  p.velocity=velocity
  return velocity
 }
+let clipboardPermission=null
+if(navigator.permissions?.query){
+ try{navigator.permissions.query({name:'clipboard-read'}).then(permission=>{clipboardPermission=permission}).catch(()=>{})}catch{}
+}
+function startClipboardPreview(p){
+ // Only a deliberate pull with pre-existing permission can read early.
+ // iOS normally has no such grant; its trusted touchend reads once.
+ if(clipboardPermission?.state!=='granted')return
+ p.prepared=readClipboard().catch(()=>null)
+ p.prepared.then(content=>{
+  if(!content||capturePull!==p||!p.detached)return
+  let preview=null
+  if(content.files.length){
+   try{p.objectURL=URL.createObjectURL(content.files[0]);preview={type:'photo',text:'',extra:p.objectURL}}catch{}
+  }else{const c=captureCandidate(content);if(c)preview=c.type==='photo'?{type:'memo',text:'画像'}:c}
+  if(!preview)return
+  p.preview=preview
+  const old=p.ghost;p.ghost=quickGhost(preview);old?.remove()
+  if(p.drawn)paintQuick(p.ghost,p.drawn.x,p.drawn.y,p.drawn.scale,p.drawn.angle)
+ })
+}
+function releasePreview(p){if(p?.objectURL){URL.revokeObjectURL(p.objectURL);p.objectURL=null}}
 function followPull(p,e,n){
  const velocity=samplePull(p,e),dx=p.x-p.sx,dy=p.y-p.sy,dist=Math.hypot(dx,dy)
  if(dist>=quickMotion.detach&&!p.detached){
   p.detached=true;p.ghost=quickGhost(n)
+  if(p.composer){quickComposer.classList.add('is-pulling')}
+  else startClipboardPreview(p)
  }
  if(!p.detached)return
- // Breakaway is spatial, never a delayed translation. Once detached, the
- // contact is exact even if the paper has a heavier physical character.
- const material=materials[n?.type]||materials.memo
- const angle=reducedMotion()?0:clamp(velocity.vx/480,-material.sway*2,material.sway*2)
- const reveal=clamp((dist-quickMotion.detach)/25,0,1),scale=.23+.35*reveal
- p.drawn={x:p.x,y:p.y-25,scale,angle,vx:velocity.vx,vy:velocity.vy}
- p.ghost.style.opacity=String(.48+.52*reveal)
- paintQuick(p.ghost,p.drawn.x,p.drawn.y,p.drawn.scale,angle,reducedMotion()?0:clamp(-velocity.vy/900,-material.flex,material.flex))
+ const material=materials[p.preview?.type||n?.type]||materials.memo
+ const angle=reducedMotion()?0:clamp(velocity.vx/340,-material.sway*2.6,material.sway*2.6)
+ // A substantial, opaque piece of paper is already visible at breakaway.
+ // The paper remains fixed to the original contact point as it moves.
+ const reveal=clamp((dist-quickMotion.detach)/24,0,1),scale=.66+.19*reveal
+ p.drawn={x:p.x+p.offsetX,y:p.y+p.offsetY,scale,angle,vx:velocity.vx,vy:velocity.vy}
+ p.ghost.style.opacity=String(.87+.13*reveal)
+ paintQuick(p.ghost,p.drawn.x,p.drawn.y,p.drawn.scale,angle,reducedMotion()?0:clamp(-velocity.vy/750,-material.flex,material.flex))
  p.ghost.classList.toggle('is-spike-ready',pullAction(p)==='spike')
 }
 function pullAction(p){
@@ -2074,8 +2120,9 @@ function pullAction(p){
  if(Math.abs(dx)>Math.abs(dy)*1.28&&Math.abs(dx)>=quickMotion.side)return dx>0?'spike':'cancel'
  return dy< -quickMotion.up?'drop':'cancel'
 }
-function discardPull(p){p?.ghost?.remove()}
+function discardPull(p){p?.ghost?.remove();releasePreview(p);if(p?.composer)quickComposer?.classList.remove('is-pulling')}
 function returnPull(p){
+ if(p?.composer)quickComposer?.classList.remove('is-pulling')
  if(!p?.ghost||!p.drawn||reducedMotion()){discardPull(p);return}
  const ghost=p.ghost,start=p.drawn,origin=p.origin
  let time=0
@@ -2084,7 +2131,7 @@ function returnPull(p){
   const t=clamp(time/122,0,1),a=1-Math.pow(1-t,3)
   paintQuick(ghost,start.x+(origin.x-start.x)*a,start.y+(origin.y-start.y)*a,start.scale*(1-.75*a),start.angle*(1-a))
   ghost.style.opacity=String(Math.max(0,1-a))
-  if(t>=1){ghost.remove();return false}
+  if(t>=1){ghost.remove();releasePreview(p);return false}
   return true
  }
  motionEngine.add(job)
@@ -2093,37 +2140,52 @@ function projectedDrop(p){
  const rect=main.getBoundingClientRect(),v=p.velocity||{vx:0,vy:0}
  const dx=clamp(v.vx*quickMotion.throwTime,-quickMotion.maxThrow,quickMotion.maxThrow)
  const dy=clamp(v.vy*quickMotion.throwTime,-quickMotion.maxThrow,quickMotion.maxThrow)
- const x=clamp(p.x+dx,rect.left+24,rect.left+main.clientWidth-24)
- const y=clamp(p.y-25+dy,rect.top+24,rect.top+main.clientHeight-(innerWidth<=760?130:100))
+ const x=clamp((p.drawn?.x??p.x)+dx,rect.left+24,rect.left+main.clientWidth-24)
+ const y=clamp((p.drawn?.y??p.y)+dy,rect.top+24,rect.top+main.clientHeight-(innerWidth<=760?130:100))
  return swatchSpot(x,y)
 }
 capture.oncontextmenu=e=>e.preventDefault()
 capture.onpointerdown=e=>{
- if(e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||captureDialog.open||!boardReady)return
+ if(e.pointerType==='touch'||e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||captureDialog.open||!boardReady)return
  ignoreClipboardClick=false
  capturePull=beginPull(e,capture)
 }
-capture.onpointermove=e=>{if(capturePull?.id===e.pointerId)followPull(capturePull,e)}
+capture.onpointermove=e=>{if(e.pointerType!=='touch'&&capturePull?.id===e.pointerId)followPull(capturePull,e)}
 capture.onpointerup=e=>{
- const p=capturePull;if(!p||p.id!==e.pointerId)return
+ const p=capturePull;if(e.pointerType==='touch'||!p||p.id!==e.pointerId)return
  capturePull=null;followPull(p,e)
  const action=pullAction(p)
- if(p.detached)ignoreClipboardClick=true
+ ignoreClipboardClick=true
+ if(!p.detached)return fromClipboard({launch:p.origin})
  if(action==='drop'||action==='spike'){
-  // iOS activates clipboard access on the trusted release, not on resume.
-  // The sheet can follow the finger beforehand without reading its content.
   const drop=action==='drop'
-  return fromClipboard({spot:drop?projectedDrop(p):swatchSpot(),exact:drop,spiked:action==='spike',launch:p.drawn||p.origin}).finally(()=>discardPull(p))
+  return fromClipboard({spot:drop?projectedDrop(p):swatchSpot(),exact:drop,spiked:action==='spike',launch:p.drawn||p.origin},p.prepared).finally(()=>discardPull(p))
  }else returnPull(p)
 }
 capture.onpointercancel=capture.onlostpointercapture=e=>{
- if(capturePull?.id!==e.pointerId)return
+ if(e.pointerType==='touch'||capturePull?.id!==e.pointerId)return
  ignoreClipboardClick=true;returnPull(capturePull);capturePull=null
 }
-capture.onclick=()=>{
- if(ignoreClipboardClick){ignoreClipboardClick=false;return}
- fromClipboard({launch:captureOrigin(capture)})
+capture.onclick=e=>{
+ if(ignoreClipboardClick&&e?.detail!==0){ignoreClipboardClick=false;return}
+ ignoreClipboardClick=false
+ return fromClipboard({launch:captureOrigin(capture)})
 }
+// Native touch events supply a stable target and trusted touchend on iOS.
+// Pointer events continue to handle mouse and pen without duplicate actions.
+function installDirectTouch(el){
+ let identifier=null
+ const normalized=(e,t)=>({pointerType:'direct-touch',pointerId:t.identifier,button:0,clientX:t.clientX,clientY:t.clientY,timeStamp:e.timeStamp,preventDefault:()=>e.preventDefault()})
+ const find=e=>Array.from(e.changedTouches||[]).find(t=>t.identifier===identifier)
+ el.ontouchstart=e=>{
+  if(identifier!==null||e.touches.length!==1)return
+  const t=e.changedTouches[0];identifier=t.identifier;e.preventDefault();el.onpointerdown(normalized(e,t))
+ }
+ el.ontouchmove=e=>{const t=find(e);if(t){e.preventDefault();el.onpointermove(normalized(e,t))}}
+ el.ontouchend=e=>{const t=find(e);if(!t)return;identifier=null;e.preventDefault();return el.onpointerup(normalized(e,t))}
+ el.ontouchcancel=e=>{const t=find(e);if(!t)return;identifier=null;e.preventDefault();el.onpointercancel(normalized(e,t))}
+}
+installDirectTouch(capture)
 function adjustQuickViewport(){
  if(!quickComposer||quickComposer.hidden)return
  const viewport=window.visualViewport
@@ -2146,20 +2208,21 @@ function openQuickComposer(){
  adjustQuickViewport()
  quickText.focus()
 }
-function sendQuick({spiked=false,launch=null}={}){
+function sendQuick({spiked=false,launch=null,keep=false}={}){
  if(!quickComposer||quickComposer.hidden||!boardReady)return false
  const text=quickText.value.trim()
  if(!text){closeQuickComposer();return false}
- const origin=launch||captureOrigin(quickSend)
+ const origin=launch||captureOrigin(quickText)
  // Save before animating and reuse the same actual input element, preserving
  // keyboard focus, IME state and consecutive additions.
  const r=main.getBoundingClientRect(),cr=quickComposer.getBoundingClientRect()
- const y=Math.max(r.top+28,Math.min(r.top+main.clientHeight*.36,cr.top-40)+clamp((origin.vy||0)*.075,-100,25))
+ const y=Math.max(r.top+28,Math.min(r.top+main.clientHeight*.40,cr.top-40)+clamp((origin.vy||0)*.12,-155,25))
  const x=clamp(r.left+main.clientWidth*.5+clamp((origin.vx||0)*.08,-100,100),r.left+24,r.left+main.clientWidth-24)
  const spot=swatchSpot(x,y)
- storeCapture([{type:'memo',text,extra:''}],spot,{undo:true,spiked,launch:origin})
  quickText.value='';quickText.style.height=''
- quickText.focus()
+ if(!keep)closeQuickComposer()
+ storeCapture([{type:'memo',text,extra:''}],spot,{undo:true,spiked,launch:origin})
+ if(keep)quickText.focus()
  return true
 }
 if(quickComposer&&quickText&&quickSend){
@@ -2167,23 +2230,24 @@ if(quickComposer&&quickText&&quickSend){
  quickText.oninput=()=>{quickText.style.height='auto';quickText.style.height=Math.min(106,Math.max(44,quickText.scrollHeight||44))+'px'}
  quickText.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Escape'){e.preventDefault();closeQuickComposer()}else if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();sendQuick()}}
  quickSend.onpointerdown=e=>{
-  if(e.button!==0||composePull)return
+  if(e.pointerType==='touch'||e.button!==0||composePull)return
   e.preventDefault();ignoreComposeClick=false
-  composePull=beginPull(e,quickSend)
+  composePull=beginPull(e,quickSend,quickText)
  }
- quickSend.onpointermove=e=>{if(composePull?.id===e.pointerId)followPull(composePull,e,{type:'memo',text:quickText.value.trim()||' '})}
+ quickSend.onpointermove=e=>{if(e.pointerType!=='touch'&&composePull?.id===e.pointerId)followPull(composePull,e,{type:'memo',text:quickText.value.trim()||' '})}
  quickSend.onpointerup=e=>{
-  const p=composePull;if(!p||p.id!==e.pointerId)return
+  const p=composePull;if(e.pointerType==='touch'||!p||p.id!==e.pointerId)return
   e.preventDefault();composePull=null;followPull(p,e,{type:'memo',text:quickText.value.trim()||' '})
   const action=pullAction(p)
   ignoreComposeClick=true
-  if(!p.detached||action==='drop'||action==='spike'){discardPull(p);sendQuick({spiked:action==='spike',launch:p.drawn||p.origin})}else returnPull(p)
+  if(!p.detached||action==='drop'||action==='spike'){discardPull(p);sendQuick({spiked:action==='spike',launch:p.drawn||p.origin,keep:p.detached})}else returnPull(p)
  }
  quickSend.onpointercancel=quickSend.onlostpointercapture=e=>{
-  if(composePull?.id!==e.pointerId)return
+  if(e.pointerType==='touch'||composePull?.id!==e.pointerId)return
   ignoreComposeClick=true;returnPull(composePull);composePull=null
  }
- quickSend.onclick=()=>{if(ignoreComposeClick){ignoreComposeClick=false;return}sendQuick()}
+ quickSend.onclick=e=>{if(ignoreComposeClick&&e?.detail!==0){ignoreComposeClick=false;return}ignoreComposeClick=false;sendQuick()}
+ installDirectTouch(quickSend)
  window.visualViewport?.addEventListener('resize',adjustQuickViewport)
  window.visualViewport?.addEventListener('scroll',adjustQuickViewport)
  window.addEventListener?.('resize',adjustQuickViewport)
