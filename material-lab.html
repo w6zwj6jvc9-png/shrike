@@ -15,9 +15,9 @@ header img{width:34px;height:34px;border-radius:7px}
 header strong{font:27px Georgia,serif;letter-spacing:.2px}
 header .subtitle{font-size:12px;color:#bdb2a0;margin-left:3px}
 header a{margin-left:auto;color:#ddd2c0;text-decoration:none;min-height:38px;display:flex;align-items:center;font-size:12px;white-space:nowrap}
-#stage{position:relative;isolation:isolate;min-height:0;flex:1;background:#786858 url(shrike-wood.webp) center/700px repeat;overflow:hidden;touch-action:none;box-shadow:inset 0 3px 12px #16120d55}
+#stage{position:relative;isolation:isolate;min-height:0;flex:1;background:#66574b url(shrike-archive-board.webp) center/760px repeat;overflow:hidden;touch-action:none;box-shadow:inset 0 3px 12px #16120d55}
 #hint{position:absolute;top:12px;left:50%;transform:translateX(-50%);margin:0;padding:6px 12px;border-radius:20px;background:#211f1caa;color:#f5ecdc;white-space:nowrap;font-size:11px;pointer-events:none;z-index:3000}
-.sheet{position:absolute;border:0;margin:0;padding:0;background:none;touch-action:none;cursor:grab;filter:drop-shadow(1px 3px 2px #18120f55);outline-offset:5px;-webkit-tap-highlight-color:transparent}
+.sheet{position:absolute;border:0;margin:0;padding:0;background:none;touch-action:none;cursor:grab;filter:drop-shadow(var(--edge-x,0px) var(--edge-size,0px) 0 var(--edge-color,#7e6b56)) drop-shadow(1px 3px 3px #18120f5c);outline-offset:5px;-webkit-tap-highlight-color:transparent}
 .sheet img{display:block;width:100%;height:100%;pointer-events:none;user-select:none;-webkit-user-drag:none}
 .sheet[data-moving=true]{cursor:grabbing}
 .sheet:focus-visible{outline:2px solid #e8d4aa}
@@ -31,13 +31,13 @@ footer button[aria-pressed=true]{color:#f6ead4;background:#443b31;border-color:#
 .modes{gap:1px;background:#151411;border:1px solid #403a32;border-radius:9px;padding:2px}
 .modes button{min-height:30px;padding:4px 11px}
 #reset{border-color:#50473c}
-.settings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:10px;padding:0 2px}
+.settings{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:10px;padding:0 2px}
 .settings label{display:grid;grid-template-columns:1fr auto;gap:3px;color:#ded4c2;font-size:11px}
 .settings output{font-variant-numeric:tabular-nums;color:#aa9c87}
 .settings input{grid-column:1/-1;width:100%;height:23px;margin:0;accent-color:#c29c72;cursor:pointer}
 #status{position:absolute;bottom:8px;left:10px;color:#e9ddcf;background:#211f1caa;padding:4px 7px;border-radius:5px;font-size:10px;pointer-events:none;z-index:3000}
 #status:empty{display:none}
-@media(min-width:650px){footer{padding-inline:24px}.settings{gap:26px;max-width:680px;margin-inline:auto}.topline{justify-content:center;gap:24px}}
+@media(min-width:650px){footer{padding-inline:24px}.settings{gap:26px;max-width:850px;margin-inline:auto}.topline{justify-content:center;gap:24px}}
 @media(max-width:420px){header strong{font-size:23px}header .subtitle{font-size:11px}.topline{gap:5px}.materials button{padding:6px 9px}.modes button{padding:4px 8px}#reset{padding:5px 8px}.settings{gap:10px}#hint{font-size:10px}}
 @media(max-height:440px){header{min-height:39px;padding-block:3px}header img{width:25px;height:25px}header strong{font-size:21px}footer{padding-top:4px;padding-bottom:calc(4px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:12px}.settings{margin-top:0;flex:1;gap:8px}.topline{flex-wrap:nowrap;gap:5px}footer button{padding:4px 7px;min-height:30px}#hint{top:4px}}
 </style>
@@ -53,6 +53,7 @@ footer button[aria-pressed=true]{color:#f6ead4;background:#443b31;border-color:#
 <div class="settings">
 <label>しなり <output id="flexValue"></output><input id="flex" type="range" min="0" max="100" aria-label="しなり"></label>
 <label>重さ <output id="massValue"></output><input id="mass" type="range" min="0" max="100" aria-label="重さ"></label>
+<label>厚み <output id="thickValue"></output><input id="thick" type="range" min="0" max="100" aria-label="厚み"></label>
 <label>浮き上がり <output id="liftValue"></output><input id="lift" type="range" min="0" max="100" aria-label="浮き上がり"></label>
 </div>
 </footer>
@@ -62,49 +63,66 @@ const stage=document.querySelector('#stage'), canvas=document.querySelector('#re
 const ctx2=fallback.getContext('2d',{alpha:true});
 const $=s=>document.querySelector(s), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), mix=(a,b,t)=>a+(b-a)*t;
 const presets={
- memo:{name:'メモ',ratio:.82,flex:54,mass:25,lift:60},
- quote:{name:'引用',ratio:.71,flex:96,mass:12,lift:65},
- photo:{name:'写真',ratio:.99,flex:5,mass:88,lift:52},
- link:{name:'URL',ratio:.53,flex:19,mass:51,lift:48}
+ memo:{name:'メモ',ratio:.87,flex:51,mass:29,thick:20,lift:59,edge:'#b39d7b',edgeRGB:[.70,.58,.43]},
+ quote:{name:'引用',ratio:.33,flex:96,mass:11,thick:3,lift:66,edge:'#b9b09c',edgeRGB:[.72,.67,.58]},
+ photo:{name:'写真',ratio:1.35,flex:3,mass:96,thick:95,lift:49,edge:'#97704b',edgeRGB:[.54,.37,.22]},
+ link:{name:'URL',ratio:.47,flex:12,mass:61,thick:66,lift:52,edge:'#82603c',edgeRGB:[.51,.35,.19]}
 };
 const configs=JSON.parse(JSON.stringify(presets));
 let selected='quote', mode='material', active=null, raf=0, W=1,H=1, zIndex=1, prevFrame=0, gpu=null, cards=[];
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const image=src=>new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src=src;});
+// One outline is used for the paper, projected shadow and material edge.
+const outlines={
+ memo:[[.006,.003],[.995,.003],[.995,.972],...Array.from({length:31},(_,i)=>[.995-i*.99/30,.983+.007*Math.sin(i*2.91)+.003*Math.cos(i*4.17)]),[.005,.005]],
+ quote:[...Array.from({length:31},(_,i)=>[.014+i*.972/30,.018+.009*Math.sin(i*3.17)+.006*Math.cos(i*2.1)]),[.985,.12],[.991,.23],[.979,.35],[.992,.48],[.982,.61],[.994,.77],[.977,.91],...Array.from({length:31},(_,i)=>[.986-i*.972/30,.974+.009*Math.cos(i*3.65)+.006*Math.sin(i*1.7)]),[.015,.87],[.006,.72],[.017,.60],[.005,.41],[.018,.28],[.007,.13]],
+ photo:[[.025,.002],[.975,.002],[.99,.008],[.998,.022],[.998,.978],[.99,.992],[.975,.998],[.025,.998],[.01,.992],[.002,.978],[.002,.022],[.01,.008]],
+ link:[[.105,.007],[.974,.007],[.993,.023],[.998,.05],[.998,.95],[.989,.982],[.974,.993],[.105,.993],[.005,.79],[.005,.21]]
+};
 function pathPaper(ctx,w,h,kind){
- ctx.beginPath();
- if(kind==='link'){ctx.moveTo(23,0);ctx.lineTo(w,0);ctx.lineTo(w,h);ctx.lineTo(23,h);ctx.lineTo(0,h-23);ctx.lineTo(0,23);ctx.closePath();return;}
- if(kind==='quote'){for(let i=0;i<=24;i++){const x=2+(w-4)*i/24,y=3+1.8*Math.sin(i*5.3);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.lineTo(w-2,h-3);for(let i=24;i>=0;i--)ctx.lineTo(2+(w-4)*i/24,h-3+1.8*Math.sin(i*3.7));ctx.closePath();return;}
- ctx.moveTo(1,1);ctx.lineTo(w-1,1);ctx.lineTo(w-1,h-2);
- for(let i=16;i>=0;i--)ctx.lineTo(1+(w-2)*i/16,h-2+(kind==='memo'?1.1*Math.sin(i*2.8):0));
- ctx.closePath();
+ ctx.beginPath();outlines[kind].forEach(([u,v],i)=>i?ctx.lineTo(u*w,v*h):ctx.moveTo(u*w,v*h));ctx.closePath();
+}
+function drawPin(x,px,py,r){
+ x.fillStyle='#21170e60';x.beginPath();x.ellipse(px+4,py+6,r+3,r*.90,0,0,Math.PI*2);x.fill();
+ const pin=x.createRadialGradient(px-4,py-5,1,px,py,r);pin.addColorStop(0,'#b3a18a');pin.addColorStop(.52,'#796652');pin.addColorStop(1,'#302820');x.fillStyle=pin;x.beginPath();x.arc(px,py,r,0,Math.PI*2);x.fill();
 }
 function drawTexture(kind,grain,photo){
- const w=600,h=Math.round(w*presets[kind].ratio), t=document.createElement('canvas');t.width=w;t.height=h;const x=t.getContext('2d'); 
+ const w=600,h=Math.round(w*presets[kind].ratio), t=document.createElement('canvas');t.width=w;t.height=h;const x=t.getContext('2d');
  pathPaper(x,w,h,kind);x.save();x.clip();
- const g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,kind==='link'?'#dfc39b':kind==='photo'?'#faf0da':'#f5eddb');g.addColorStop(1,kind==='link'?'#cba97c':'#e7d8bc');x.fillStyle=g;x.fillRect(0,0,w,h);
- if(grain){x.globalAlpha=.24;x.drawImage(grain,0,0,w,h);x.globalAlpha=1;}
- x.fillStyle='#3c3127';x.textBaseline='top';
- const serif='"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",Georgia,serif', sans='-apple-system,"Hiragino Sans",sans-serif';
+ const g=x.createLinearGradient(0,0,w,h);
+ const colors={memo:['#f3eada','#e9d9bd'],quote:['#eee8dc','#dcd5c8'],photo:['#494036','#302b26'],link:['#cda67d','#b98c60']};
+ g.addColorStop(0,colors[kind][0]);g.addColorStop(1,colors[kind][1]);x.fillStyle=g;x.fillRect(0,0,w,h);
+ if(grain){x.save();x.globalCompositeOperation=kind==='photo'?'soft-light':'multiply';x.globalAlpha=kind==='photo'?.48:.32;for(let y=0;y<h;y+=512)x.drawImage(grain,0,y,w,512);x.restore();}
+ x.fillStyle='#3b3027';x.textBaseline='top';
+ const serif='"Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",Georgia,serif',sans='-apple-system,"Hiragino Sans",sans-serif';
  if(kind==='memo'){
-  x.font='38px '+serif;x.fillText('覚えておきたいこと',42,87);x.strokeStyle='#88765b66';x.lineWidth=1.7;x.beginPath();x.moveTo(42,145);x.lineTo(w-42,145);x.stroke();
-  x.font='34px '+serif;['・モズの鳴き声','・冬の樹木','・読みたい本'].forEach((s,i)=>x.fillText(s,42,189+i*61));
+  // No mandatory title. Lines stay faint enough not to compete with the note.
+  x.strokeStyle='#927b5e26';x.lineWidth=1.4;
+  for(let y=102;y<h-25;y+=99){x.beginPath();x.moveTo(40,y);x.lineTo(w-40,y);x.stroke();}
+  x.font='43px '+serif;
+  ['鳥の鳴き声を録る','読みたい本を探す','午後に散歩する'].forEach((line,i)=>x.fillText(line,44,135+i*99));
+  drawPin(x,w*.51,29,13);
  }else if(kind==='quote'){
-  x.font='42px '+serif;x.fillText('冬の枝先に、',42,97);x.fillText('小さな記憶を残す。',42,161);
-  x.strokeStyle='#8f806966';x.lineWidth=1.6;x.beginPath();x.moveTo(42,239);x.lineTo(w-42,239);x.stroke();
-  x.font='29px '+serif;x.fillStyle='#665746';x.fillText('— 引用のサンプル',42,267);
+  x.font='36px '+serif;x.fillText('冬の枝先に、小さな記憶を残す。',31,61,w-62);
+  x.font='25px '+serif;x.fillStyle='#63574a';x.textAlign='right';x.fillText('— 引用例',w-32,131);x.textAlign='left';
  }else if(kind==='photo'){
-  const ix=26,iy=25,iw=w-52,ih=h-110;
+  // Charcoal photographic mount, with a narrow warm bevel and a distinct edge.
+  pathPaper(x,w,h,kind);x.strokeStyle='#ab8b64';x.lineWidth=4;x.stroke();
+  const ix=57,iy=80,iw=w-114,ih=h-168;
+  x.fillStyle='#e6d6b9';x.fillRect(ix-4,iy-4,iw+8,ih+8);
   if(photo){const k=Math.max(iw/photo.width,ih/photo.height);x.save();x.beginPath();x.rect(ix,iy,iw,ih);x.clip();x.drawImage(photo,ix+(iw-photo.width*k)/2,iy+(ih-photo.height*k)/2,photo.width*k,photo.height*k);x.restore();}
-  else{x.fillStyle='#b5bead';x.fillRect(ix,iy,iw,ih);}
-  x.font='31px '+serif;x.fillStyle='#4e4235';x.fillText('水辺の風景',29,h-59);
+  else{x.fillStyle='#a79b89';x.fillRect(ix,iy,iw,ih);}
+  x.font='32px '+serif;x.fillStyle='#eee1cb';x.textAlign='center';x.fillText('モズ（作例）',w/2,h-60);x.textAlign='left';drawPin(x,w/2,35,14);
  }else{
-  x.font='36px '+serif;x.fillText('自然の記録',86,66);x.font='29px '+sans;x.fillText('example.org ↗',86,139);x.strokeStyle='#514332';x.lineWidth=2;x.beginPath();x.moveTo(86,177);x.lineTo(302,177);x.stroke();
+  // A punched eyelet rather than a second kind of pin.
+  const px=55,py=h/2,rr=23;
+  const ring=x.createLinearGradient(px-rr,py-rr,px+rr,py+rr);ring.addColorStop(0,'#bf9d68');ring.addColorStop(.40,'#78502e');ring.addColorStop(.70,'#c9ab71');ring.addColorStop(1,'#6b482e');
+  x.fillStyle='#60402560';x.beginPath();x.ellipse(px+3,py+4,rr+2,rr+3,0,0,Math.PI*2);x.fill();
+  x.fillStyle=ring;x.beginPath();x.arc(px,py,rr,0,Math.PI*2);x.fill();
+  x.fillStyle='#795b3d';x.beginPath();x.arc(px,py,rr*.69,0,Math.PI*2);x.fill();
+  x.save();x.globalCompositeOperation='destination-out';x.beginPath();x.arc(px,py,rr*.53,0,Math.PI*2);x.fill();x.restore();
+  x.font='45px '+serif;x.fillText('自然の記録',112,69);x.font='30px '+serif;x.fillText('example.org ↗',112,148);
  }
- // A small pin in the surface texture: the card deforms beneath it.
- const px=kind==='link'?36:w/2,py=kind==='link'?h/2:31,r=kind==='link'?11:13;
- x.fillStyle='#21170e44';x.beginPath();x.ellipse(px+3,py+6,r+3,r*.82,0,0,Math.PI*2);x.fill();
- const pin=x.createRadialGradient(px-4,py-5,1,px,py,r);pin.addColorStop(0,'#a9a094');pin.addColorStop(.55,'#5e564a');pin.addColorStop(1,'#302921');x.fillStyle=pin;x.beginPath();x.arc(px,py,r,0,Math.PI*2);x.fill();
  x.restore();return t;
 }
 const NX=28, NY=22, vertexCount=(NX+1)*(NY+1);
@@ -115,14 +133,14 @@ function makeGPU(){
  const gl=canvas.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:false,preserveDrawingBuffer:false});
  if(!gl)return null;
  const vert='attribute vec2 aPos;attribute vec2 aUV;attribute float aLight;uniform vec2 uSize;uniform vec2 uOffset;varying vec2 vUV;varying float vLight;void main(){vec2 p=(aPos+uOffset)/uSize;gl_Position=vec4(p.x*2.0-1.0,1.0-p.y*2.0,0,1);vUV=aUV;vLight=aLight;}';
- const frag='precision mediump float;uniform sampler2D uPaper;uniform float uShadow;varying vec2 vUV;varying float vLight;void main(){vec4 c=texture2D(uPaper,vUV);if(uShadow>0.0){gl_FragColor=vec4(0.075,0.045,0.026,c.a*uShadow);}else{gl_FragColor=vec4(c.rgb*vLight,c.a);}}';
+ const frag='precision mediump float;uniform sampler2D uPaper;uniform float uShadow;uniform float uEdge;uniform vec3 uEdgeColor;varying vec2 vUV;varying float vLight;void main(){vec4 c=texture2D(uPaper,vUV);if(uShadow>0.0){gl_FragColor=vec4(0.075,0.045,0.026,c.a*uShadow);}else if(uEdge>0.0){gl_FragColor=vec4(uEdgeColor,c.a);}else{gl_FragColor=vec4(c.rgb*vLight,c.a);}}';
  function compile(type,code){const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
  const program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vert));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,frag));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
  gl.useProgram(program);
  const buffer=gl.createBuffer(), ib=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,paperVertices.byteLength,gl.DYNAMIC_DRAW);
  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
  for(const [name,size,offset] of [['aPos',2,0],['aUV',2,8],['aLight',1,16]]){const a=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,20,offset);}
- const u={};for(const key of ['uSize','uOffset','uShadow','uPaper'])u[key]=gl.getUniformLocation(program,key);
+ const u={};for(const key of ['uSize','uOffset','uShadow','uEdge','uEdgeColor','uPaper'])u[key]=gl.getUniformLocation(program,key);
  gl.uniform1i(u.uPaper,0);gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  gl.clearColor(0,0,0,0);
  return {gl,buffer,u,textures:new Map()};
@@ -135,12 +153,28 @@ function render2D(a){
  if(!ctx2)return;
  const dpr=fallback.width/W,ctx=ctx2,img=a.c.texture;
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,fallback.width,fallback.height);ctx.setTransform(dpr,0,0,dpr,0,0);
- // The shadow follows the same deformed perimeter, not a rectangle.
- ctx.beginPath();let start=true;
- function outline(i,j){const p=pos(i,j),x=shadowVertices[p],y=shadowVertices[p+1];if(start){ctx.moveTo(x,y);start=false;}else ctx.lineTo(x,y);}
- for(let i=0;i<=NX;i+=2)outline(i,0);for(let j=2;j<=NY;j+=2)outline(NX,j);
- for(let i=NX-2;i>=0;i-=2)outline(i,NY);for(let j=NY-2;j>=0;j-=2)outline(0,j);
- ctx.closePath();ctx.shadowColor='rgba(24,15,9,.39)';ctx.shadowBlur=(3+Math.max(a.lift,0)*.24)*dpr;ctx.fillStyle='rgba(24,15,9,.17)';ctx.fill();ctx.shadowColor='transparent';
+ // Sample the same deformed mesh at the actual material outline.
+ function at(mesh,u,v){
+  const px=clamp(u,0,1)*NX,py=clamp(v,0,1)*NY,ix=Math.min(NX-1,Math.floor(px)),iy=Math.min(NY-1,Math.floor(py)),tx=px-ix,ty=py-iy;
+  const p=pos(ix,iy),q=pos(ix+1,iy),r=pos(ix,iy+1),s=pos(ix+1,iy+1);
+  return [mix(mix(mesh[p],mesh[q],tx),mix(mesh[r],mesh[s],tx),ty),mix(mix(mesh[p+1],mesh[q+1],tx),mix(mesh[r+1],mesh[s+1],tx),ty)];
+ }
+ function outline(mesh,ox,oy,withHole=false){
+  ctx.beginPath();
+  function contour(points){points.forEach(([u,v],i)=>{const [x,y]=at(mesh,u,v);i?ctx.lineTo(x+ox,y+oy):ctx.moveTo(x+ox,y+oy);});ctx.closePath();}
+  contour(outlines[a.c.kind]);
+  if(withHole&&a.c.kind==='link'){
+   const rad=23*.53,rx=rad/600,ry=rad/(600*presets.link.ratio);
+   contour(Array.from({length:16},(_,i)=>[55/600+rx*Math.cos(i*Math.PI/8),.5+ry*Math.sin(i*Math.PI/8)]));
+  }
+ }
+ outline(shadowVertices,0,0,true);ctx.shadowColor='rgba(24,15,9,.39)';ctx.shadowBlur=(3+Math.max(a.lift,0)*.24)*dpr;ctx.fillStyle='rgba(24,15,9,.17)';ctx.fill('evenodd');ctx.shadowColor='transparent';
+ // Thickness is an independent projected edge, behind the printable face.
+ const edge=edgePx(a.c);
+ if(edge>.15){
+  ctx.fillStyle=configs[a.c.kind].edge;
+  for(let i=Math.ceil(edge);i>=1;i--){const z=edge*i/Math.ceil(edge);outline(paperVertices,z*.28,z,true);ctx.fill('evenodd');}
+ }
  function tri(p,q,r){
   const x0=paperVertices[p],y0=paperVertices[p+1],x1=paperVertices[q],y1=paperVertices[q+1],x2=paperVertices[r],y2=paperVertices[r+1];
   const u0=paperVertices[p+2]*img.width,v0=paperVertices[p+3]*img.height,u1=paperVertices[q+2]*img.width,v1=paperVertices[q+3]*img.height,u2=paperVertices[r+2]*img.width,v2=paperVertices[r+3]*img.height;
@@ -193,28 +227,45 @@ function renderMesh(a){
   shadowVertices.set([grip.x+xx+depth*.36+1,grip.y+yy+depth*.49+2,u,v,1],p);
   maxZ=Math.max(maxZ,depth);maxDelta=Math.max(maxDelta,Math.hypot(dx-bx,dy-by));
  }
- a.mesh={curvature:turn,maxZ,maxDelta,anchorX:grip.x,anchorY:grip.y};
+ a.mesh={curvature:turn,maxZ,maxDelta,thickness:edgePx(c),anchorX:grip.x,anchorY:grip.y};
  if(!gpu){render2D(a);return;}
  const {gl,u}=gpu;gl.clear(gl.COLOR_BUFFER_BIT);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,getTexture(c));
  gl.bindBuffer(gl.ARRAY_BUFFER,gpu.buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,shadowVertices);
  const blur=2+lift*.15, offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,-.7],[-.7,.7],[.7,-.7]];
- gl.uniform1f(u.uShadow, .047);
+ gl.uniform1f(u.uEdge,0);gl.uniform1f(u.uShadow, .047);
  for(const [x,y] of offsets){gl.uniform2f(u.uOffset,x*blur,y*blur);gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);}
- gl.bufferSubData(gl.ARRAY_BUFFER,0,paperVertices);gl.uniform1f(u.uShadow,0);gl.uniform2f(u.uOffset,0,0);gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);
+ gl.bufferSubData(gl.ARRAY_BUFFER,0,paperVertices);gl.uniform1f(u.uShadow,0);
+ const edge=edgePx(c);
+ if(edge>.15){gl.uniform1f(u.uEdge,1);gl.uniform3fv(u.uEdgeColor,cfg.edgeRGB);const n=Math.ceil(edge);
+  for(let i=n;i>=1;i--){const z=edge*i/n;gl.uniform2f(u.uOffset,z*.28,z);gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);}
+ }
+ gl.uniform1f(u.uEdge,0);gl.uniform2f(u.uOffset,0,0);gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);
 }
-function select(kind){selected=kind;for(const b of document.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===kind));for(const key of ['flex','mass','lift']){$('#'+key).value=configs[kind][key];$('#'+key+'Value').textContent=configs[kind][key];}}
+function select(kind){selected=kind;for(const b of document.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===kind));for(const key of ['flex','mass','thick','lift']){$('#'+key).value=configs[kind][key];$('#'+key+'Value').textContent=configs[kind][key];}}
 for(const b of document.querySelectorAll('[data-kind]'))b.addEventListener('click',()=>select(b.dataset.kind));
-for(const k of ['flex','mass','lift'])$('#'+k).addEventListener('input',e=>{configs[selected][k]=+e.target.value;$('#'+k+'Value').textContent=e.target.value;});
+for(const k of ['flex','mass','thick','lift'])$('#'+k).addEventListener('input',e=>{configs[selected][k]=+e.target.value;$('#'+k+'Value').textContent=e.target.value;const c=cards.find(c=>c.kind===selected);if(c)updateDOM(c);});
 for(const b of document.querySelectorAll('[data-mode]'))b.addEventListener('click',()=>{if(active)finish();mode=b.dataset.mode;for(const el of document.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===mode));});
-function updateDOM(c){c.el.style.width=c.w+'px';c.el.style.height=c.h+'px';c.el.style.left=c.x+'px';c.el.style.top=c.y+'px';}
+function edgePx(c){return (configs[c.kind].thick/100)*3.7*(c.w/250);}
+function updateDOM(c){c.el.style.width=c.w+'px';c.el.style.height=c.h+'px';c.el.style.left=c.x+'px';c.el.style.top=c.y+'px';c.el.style.setProperty('--edge-size',edgePx(c)+'px');c.el.style.setProperty('--edge-x',(edgePx(c)*.28)+'px');c.el.style.setProperty('--edge-color',configs[c.kind].edge);}
 function layout(){
  const rect=stage.getBoundingClientRect();W=rect.width;H=rect.height;resizeGPU();
- const row=W>=700 && W/H>1.35;
- const base=row?Math.min(245,W/4-22,H*.70):Math.min(248,W*.43,H*.39);
- cards.forEach((c,i)=>{c.w=Math.max(26,base);c.h=c.w*presets[c.kind].ratio;
-  c.x=(row?W*(i+.5)/4:W*(i%2+.5)/2)-c.w/2;c.y=(row?H*.50:H*(Math.floor(i/2)*.50+.25))-c.h/2;
-  c.el.style.zIndex=String(i+1);c.el.style.transform='';c.el.style.filter='';c.el.style.opacity='1';updateDOM(c);});
- zIndex=cards.length;
+ const wide=W>=700&&H>=300&&W/H>1.12, row=W>=620&&H<300;
+ const place=(c,w,cx,cy)=>{c.w=Math.max(22,w);c.h=c.w*presets[c.kind].ratio;c.x=cx-c.w/2;c.y=cy-c.h/2;};
+ if(wide){
+  const base=Math.min(W/3.8,H*.43,312);
+  const geometry={photo:[base*1.08,W*.20,H*.51],memo:[base,W*.53,H*.31],quote:[base*1.42,W*.605,H*.73],link:[base*.92,W*.84,H*.40]};
+  cards.forEach(c=>place(c,...geometry[c.kind]));
+ }else if(row){
+  const base=Math.min(W/4-16,H*.67,232);
+  cards.forEach((c,i)=>place(c,base,W*(i+.5)/4,H*.53));
+ }else{
+  const gap=12,base=Math.max(22,Math.min((W-30)/2,222,(H-2*gap-48)/(1.35+.33*1.8+.47*1.25)));
+  const firstH=base*1.35,quoteW=base*1.8,quoteH=quoteW*.33,linkW=base*1.25,linkH=linkW*.47;
+  const top=Math.max(26,(H-firstH-quoteH-linkH-2*gap)/2);
+  const geometry={photo:[base,W*.25,top+firstH/2],memo:[base,W*.75,top+firstH/2],quote:[quoteW,W*.50,top+firstH+gap+quoteH/2],link:[linkW,W*.50,top+firstH+2*gap+quoteH+linkH/2]};
+  cards.forEach(c=>place(c,...geometry[c.kind]));
+ }
+ cards.forEach((c,i)=>{c.el.style.zIndex=String(i+1);c.el.style.transform='';c.el.style.filter='';c.el.style.opacity='1';updateDOM(c);});zIndex=cards.length;
 }
 function reset(){if(active)finish();Object.assign(configs,JSON.parse(JSON.stringify(presets)));mode='material';for(const el of document.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===mode));layout();select('quote');status.textContent=gpu||ctx2?'':'描画に非対応：平面で比較';}
 $('#reset').addEventListener('click',reset);
@@ -265,7 +316,7 @@ function frame(now){
  }
  placeFromGrip(a);
  if(material&&(gpu||ctx2))renderMesh(a);
- else{const scale=1+Math.max(0,a.lift)*.0011;a.c.el.style.transformOrigin=(a.ax*100)+'% '+(a.ay*100)+'%';a.c.el.style.transform='rotate('+a.rot+'rad) scale('+scale+')';a.c.el.style.filter='drop-shadow(1px '+(3+a.lift*.45)+'px '+(2+a.lift*.14)+'px #18120f66)';}
+ else{const scale=1+Math.max(0,a.lift)*.0011;a.c.el.style.transformOrigin=(a.ax*100)+'% '+(a.ay*100)+'%';a.c.el.style.transform='rotate('+a.rot+'rad) scale('+scale+')';a.c.el.style.filter='drop-shadow(var(--edge-x) var(--edge-size) 0 var(--edge-color)) drop-shadow(1px '+(3+a.lift*.45)+'px '+(2+a.lift*.14)+'px #18120f66)';}
  if(!a.held&&(a.age>1.35||(a.age>.12&&Math.hypot(a.bx,a.by)<.012&&Math.abs(a.rot)<.004&&Math.abs(a.lift)<.45&&Math.hypot(a.ivx,a.ivy)<3))){finish();return;}
  raf=requestAnimationFrame(frame);
 }
@@ -277,7 +328,7 @@ window.__shrikeMaterialLab={state:()=>({mode,selected,webgl:!!gpu,renderer:gpu?'
 (async()=>{
  try{gpu=makeGPU();}catch(e){console.warn(e);gpu=null;}
  if(!gpu&&!ctx2)status.textContent='立体表示に非対応：平面で比較';
- const [grain,photo]=await Promise.all([image('shrike-paper.webp'),image('lake.jpg')]);
+ const [grain,photo]=await Promise.all([image('shrike-paper.webp'),image('shrike-lab-sample.webp')]);
  for(const kind of ['memo','quote','photo','link']){
   const texture=drawTexture(kind,grain,photo),el=document.createElement('button'),im=document.createElement('img');el.className='sheet';el.type='button';el.setAttribute('aria-label',presets[kind].name+'のカード');el.dataset.card=kind;im.alt='';im.src=texture.toDataURL('image/png');el.append(im);stage.append(el);
   const c={kind,texture,el,w:1,h:1,x:0,y:0};cards.push(c);
