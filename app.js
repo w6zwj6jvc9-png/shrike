@@ -23,7 +23,7 @@ const samples=[
  ['link',331,309,-3,'https://www.muji.com/jp/ja/','無印良品'],
  ['memo',650,280,4,'買いものリスト\n・コーヒー豆\n・オーツミルク\n・はちみつ']
 ].map(([type,x,y,r,text,extra],i)=>({type,x,y,r,text,extra,pin:['#bc5036','#426654','#b67927','#44636a','#bf5237','#53715d'][i],color:i===5?'peach':''}))
-let notes=[],deleted,db,X=0,Y=0,z=1
+let notes=[],deleted=[],db,X=0,Y=0,z=1
 const request=indexedDB.open('shrike:'+new URL('.',location.href).pathname,1)
 request.onupgradeneeded=()=>request.result.createObjectStore('boards')
 function failed(){statusText.textContent='保存できません'}
@@ -69,9 +69,10 @@ function persist(){
  tx.oncomplete=()=>statusText.textContent='✓ 保存済み'
  tx.onabort=failed
 }
-function position(el,n){
- el.style.transform='translate('+n.x+'px,'+n.y+'px) rotate('+(n.r||0)+'deg)'
+function noteTransform(n,dx=0,dy=0,dr=0){
+ return 'translate('+(n.x+dx)+'px,'+(n.y+dy)+'px) rotate('+((n.r||0)+dr)+'deg)'
 }
+function position(el,n){el.style.transform=noteTransform(n)}
 function render(){
  board.replaceChildren()
  notes.forEach(n=>{
@@ -110,7 +111,7 @@ function render(){
   }
   board.append(el)
  })
- undo.disabled=!deleted
+ undo.disabled=!deleted.length
 }
 let current,picture,reading
 editor.onclose=()=>{reading=null;save.disabled=false}
@@ -175,13 +176,28 @@ editor.querySelector('form').onsubmit=e=>{
  render()
  persist()
 }
+function forgetNote(note){
+ const index=notes.indexOf(note)
+ if(index<0)return false
+ notes.splice(index,1)
+ deleted.push({note,index})
+ if(deleted.length>30)deleted.shift()
+ undo.disabled=false
+ persist()
+ return true
+}
 removeNote.onclick=()=>{
- deleted=notes.splice(notes.indexOf(current),1)[0]
+ forgetNote(current)
  editor.close()
+ render()
+}
+undo.onclick=()=>{
+ const entry=deleted.pop()
+ if(!entry)return
+ notes.splice(Math.min(entry.index,notes.length),0,entry.note)
  render()
  persist()
 }
-undo.onclick=()=>{notes.push(deleted);deleted=null;render();persist()}
 function transform(){
  board.style.transform='translate('+X+'px,'+Y+'px) scale('+z+')'
  scale.textContent=Math.round(z*100)+'%'
@@ -199,7 +215,7 @@ minus.onclick=()=>{zoom(.8);persist()}
 scale.onclick=()=>{
  if(!notes.length){X=Y=0;z=1}
  else{
-  const els=[...board.children]
+  const els=[...board.querySelectorAll('article:not(.is-deleting)')]
   const l=Math.min(...notes.map(n=>n.x)),t=Math.min(...notes.map(n=>n.y))
   const w=Math.max(...els.map(e=>e.note.x+e.offsetWidth))-l
   const h=Math.max(...els.map(e=>e.note.y+e.offsetHeight))-t
@@ -210,46 +226,217 @@ scale.onclick=()=>{
  }
  transform();persist()
 }
+// A tap edits; a quick left swipe peels the paper off; a hold picks it up.
+// All gesture thresholds are in screen pixels, independent of board zoom.
 const points=new Map()
-let card,start,moved
-function pair(){
- const [a,b]=points.values()
- return [(a.x+b.x)/2,(a.y+b.y)/2-main.offsetTop,Math.hypot(a.x-b.x,a.y-b.y)||1]
+const HOLD_MS=260, SLOP=8
+const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches
+let gesture=null,holdTimer=0
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value))
+function clearHold(){
+ clearTimeout(holdTimer)
+ holdTimer=0
 }
+function point(e){return {x:e.clientX,y:e.clientY}}
+function pair(){
+ const [a,b]=points.values(),rect=main.getBoundingClientRect()
+ return [(a.x+b.x)/2-rect.left,(a.y+b.y)/2-rect.top,Math.hypot(a.x-b.x,a.y-b.y)||1]
+}
+function clearSettle(card){
+ const previous=card._settle
+ if(!previous)return
+ card._settle=null
+ previous.animation?.cancel()
+ previous.track?.remove()
+ card.classList.remove('is-settling')
+}
+function swipeThreshold(card){
+ return clamp(card.offsetWidth*z*.34,42,96)
+}
+function makeTrack(g){
+ const card=g.card,track=document.createElement('div')
+ track.className='swipe-track'
+ track.setAttribute('aria-hidden','true')
+ track.innerHTML=icon('M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5')
+ track.style.width=card.offsetWidth+'px'
+ track.style.height=card.offsetHeight+'px'
+ track.style.transform=noteTransform(card.note)
+ track.style.setProperty('--track-icon',clamp(25/z,23,66)+'px')
+ track.style.setProperty('--track-inset',clamp(12/z,12,31)+'px')
+ board.insertBefore(track,card)
+ card.classList.add('is-swiping')
+ g.track=track
+ g.threshold=swipeThreshold(card)
+}
+function followSwipe(g,p){
+ const dx=Math.max(0,g.start.x-p.x)
+ const dy=clamp((p.y-g.start.y)*.12,-16,16)
+ g.distance=dx
+ const progress=dx/g.threshold
+ const angle=-Math.min(4,progress*2.2)
+ g.card.style.transform=noteTransform(g.card.note,-dx/z,dy/z,angle)
+ g.track.style.opacity=String(clamp(dx/18,0,1))
+ g.track.classList.toggle('is-armed',progress>=1)
+}
+function settleSwipe(g,commit=false){
+ const {card,track}=g
+ if(!card||!track)return
+ const from=card.style.transform
+ const remove=commit&&forgetNote(card.note)
+ const to=remove
+  ?noteTransform(card.note,-(g.distance+Math.max(72,card.offsetWidth*z*.65))/z,-14/z,-7)
+  :noteTransform(card.note)
+ card.classList.remove('is-swiping')
+ card.classList.add(remove?'is-deleting':'is-settling')
+ card.style.transform=to
+ const opacity=track.style.opacity||'0'
+ const finish=()=>{
+  track.remove()
+  if(remove)card.remove()
+  else card.classList.remove('is-settling')
+ }
+ if(reducedMotion()||typeof card.animate!=='function'){
+  finish()
+  return
+ }
+ const duration=remove?190:240
+ const animation=card.animate(
+  [{transform:from,opacity:1},{transform:to,opacity:remove?0:1}],
+  {duration,easing:remove?'cubic-bezier(.22,.72,.35,1)':'cubic-bezier(.22,1.12,.36,1)'}
+ )
+ if(remove)card.style.opacity='0'
+ track.animate([{opacity},{opacity:0}],{duration:Math.min(duration,180),fill:'forwards'})
+ if(!remove)card._settle={animation,track}
+ animation.onfinish=()=>{
+  if(!remove&&card._settle?.animation!==animation)return
+  if(!remove)card._settle=null
+  finish()
+ }
+}
+function lift(g){
+ if(gesture!==g||g.mode!=='press'||points.size!==1)return
+ g.mode='hold'
+ g.card.classList.add('is-lifted')
+}
+function clearCardGesture(g){
+ if(!g)return
+ clearHold()
+ if(g.mode==='swipe')settleSwipe(g,false)
+ if(g.mode==='hold')g.card.classList.remove('is-lifted')
+ if(g.changed)persist()
+}
+function startPinch(){
+ clearCardGesture(gesture)
+ gesture={mode:'pinch',changed:false}
+}
+main.addEventListener('contextmenu',e=>{
+ if(e.target.closest('article')&&gesture)e.preventDefault()
+})
 main.onpointerdown=e=>{
- if(e.button||e.target.closest('a')||points.size>=2)return
- main.setPointerCapture(e.pointerId)
- points.set(e.pointerId,e)
- start=e
- moved=points.size>1
- card=moved?null:e.target.closest('article')
+ if(e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ const p=point(e)
+ try{main.setPointerCapture(e.pointerId)}catch{}
+ points.set(e.pointerId,p)
+ if(points.size===2){startPinch();return}
+ const card=e.target.closest('article:not(.is-deleting)')
+ if(card)clearSettle(card)
+ gesture={
+  mode:card?'press':'pan',card,start:p,link:e.target.closest('a'),
+  changed:false,panStarted:false
+ }
+ if(card){
+  const g=gesture
+  holdTimer=setTimeout(()=>lift(g),HOLD_MS)
+ }
 }
 main.onpointermove=e=>{
  const prev=points.get(e.pointerId)
- if(!prev)return
+ if(!prev||!gesture)return
+ const p=point(e)
+ const g=gesture
  if(points.size===2){
   const [x,y,d]=pair()
-  points.set(e.pointerId,e)
+  points.set(e.pointerId,p)
   const [a,b,r]=pair()
   X+=a-x;Y+=b-y;zoom(r/d,a,b)
+  g.changed=true
   return
  }
- if(!moved&&Math.hypot(e.x-start.x,e.y-start.y)<5)return
- const dx=e.x-prev.x,dy=e.y-prev.y
- points.set(e.pointerId,e)
- if(card){
-  const n=card.note
-  if(!moved){notes.splice(notes.indexOf(n),1);notes.push(n);board.append(card)}
-  n.x+=dx/z;n.y+=dy/z;position(card,n)
- }else{X+=dx;Y+=dy;transform()}
- moved=true
+ points.set(e.pointerId,p)
+ const dx=p.x-prev.x,dy=p.y-prev.y
+ const totalX=p.x-g.start.x,totalY=p.y-g.start.y
+ const distance=Math.hypot(totalX,totalY)
+ if(g.mode==='press'){
+  if(distance<SLOP)return
+  clearHold()
+  if(totalX<0&&-totalX>Math.abs(totalY)*1.12){
+   g.mode='swipe'
+   makeTrack(g)
+  }else{
+   // A non-left movement on a card neither moves nor deletes that card.
+   g.mode='ignore'
+   return
+  }
+ }
+ if(g.mode==='swipe'){
+  followSwipe(g,p)
+ }else if(g.mode==='hold'){
+  if(!dx&&!dy)return
+  const n=g.card.note
+  if(!g.changed){
+   notes.splice(notes.indexOf(n),1);notes.push(n);board.append(g.card)
+  }
+  n.x+=dx/z;n.y+=dy/z
+  position(g.card,n)
+  g.changed=true
+ }else if(g.mode==='pan'){
+  if(!g.panStarted){
+   if(distance<4)return
+   X+=totalX;Y+=totalY;g.panStarted=true
+  }else{X+=dx;Y+=dy}
+  transform();g.changed=true
+ }
 }
-main.onpointerup=main.onpointercancel=e=>{
- if(!points.delete(e.pointerId))return
- if(moved)persist()
- else if(card&&e.type==='pointerup')edit(card.note)
- card=null
+function endPointer(e,cancelled){
+ if(!points.has(e.pointerId))return
+ const g=gesture
+ points.delete(e.pointerId)
+ clearHold()
+ if(!g)return
+ if(g.mode==='pinch'){
+  if(g.changed)persist()
+  if(points.size){
+   gesture={mode:'pan',start:[...points.values()][0],changed:false,panStarted:false}
+  }else gesture=null
+  return
+ }
+ gesture=null
+ if(g.mode==='swipe'){
+  // Update the release position as browsers may coalesce the last move.
+  if(!cancelled)followSwipe(g,point(e))
+  settleSwipe(g,!cancelled&&g.distance>=g.threshold)
+ }else if(g.mode==='hold'){
+  g.card.classList.remove('is-lifted')
+  if(g.changed)persist()
+ }else if(g.mode==='press'&&!cancelled){
+  // A release can arrive before a final pointermove on a very fast swipe.
+  const p=point(e),dx=p.x-g.start.x,dy=p.y-g.start.y
+  if(Math.hypot(dx,dy)>=SLOP){
+   if(dx<0&&-dx>Math.abs(dy)*1.12){
+    makeTrack(g)
+    followSwipe(g,p)
+    settleSwipe(g,g.distance>=g.threshold)
+   }
+   return
+  }
+  // A tap on the existing URL itself retains its original navigation action.
+  if(g.link)g.link.click()
+  else edit(g.card.note)
+ }else if(g.changed)persist()
 }
+main.onpointerup=e=>endPointer(e,false)
+main.onpointercancel=e=>endPointer(e,true)
+main.onlostpointercapture=e=>endPointer(e,true)
 let timer
 main.onwheel=e=>{
  e.preventDefault()

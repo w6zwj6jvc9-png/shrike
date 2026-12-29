@@ -45,3 +45,16 @@ aside{bottom:calc(var(--bottom) + 82px);left:12px;padding:1px}
 nav button{width:min(22vw,80px)}
 }
 article{touch-action:none;-webkit-touch-callout:none}.link a{padding:6px 0} .photo img{-webkit-touch-callout:none}
+
+
+/* Paper gestures: the moving card follows the finger, while the red track
+   stays on the cork. The pin and paper lift together for a held drag. */
+article{transform-origin:50% 50%;-webkit-tap-highlight-color:transparent;transition:scale 130ms cubic-bezier(.2,.8,.2,1),box-shadow 130ms ease}
+article.is-lifted{z-index:22;scale:1.045;cursor:grabbing;box-shadow:2px 7px 10px #45280650,4px 20px 28px #45280636}
+article.is-swiping,article.is-settling,article.is-deleting{z-index:21;will-change:transform,opacity}
+article.is-deleting{pointer-events:none}
+.swipe-track{position:absolute;top:0;left:0;z-index:20;display:flex;align-items:center;justify-content:flex-end;padding-right:var(--track-inset,14px);border-radius:3px;background:#ad3827;opacity:0;color:#fffdf6;pointer-events:none;transition:background-color 90ms ease}
+.swipe-track svg{width:var(--track-icon,25px);height:var(--track-icon,25px);stroke-width:1.8;transform:scale(.87);transition:transform 100ms cubic-bezier(.2,.8,.2,1)}
+.swipe-track.is-armed{background:#912b20}
+.swipe-track.is-armed svg{transform:scale(1.12)}
+@media(prefers-reduced-motion:reduce){article,.swipe-track,.swipe-track svg{transition:none}}

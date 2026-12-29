@@ -1,0 +1,62 @@
+const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict')
+const js=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8')
+const animations=[],timers=new Map();let clock=0,nextTimer=1,saved
+function later(fn,ms){const id=nextTimer++;timers.set(id,{fn,time:clock+ms});return id}
+function advance(ms){clock+=ms;for(const [id,t] of [...timers])if(t.time<=clock){timers.delete(id);t.fn()}}
+function finishAnimations(){for(const a of animations.splice(0))if(!a.cancelled)a.onfinish?.()}
+class El {
+ constructor(tag='div'){
+  this.tagName=tag.toUpperCase();this.children=[];this.className='';this.style={setProperty:(k,v)=>this.style[k]=v};this.value='';this.open=false;this.offsetWidth=260;this.offsetHeight=160;this.clientWidth=390;this.clientHeight=784;this.form=tag==='dialog'?new El('form'):null
+  this.classList={contains:x=>this.className.split(/\s+/).includes(x),add:(...xs)=>{this.className=[...new Set([...this.className.split(/\s+/).filter(Boolean),...xs])].join(' ')},remove:(...xs)=>{this.className=this.className.split(/\s+/).filter(x=>!xs.includes(x)).join(' ')},toggle:(x,force)=>{if(force)this.classList.add(x);else this.classList.remove(x)}}
+ }
+ append(...items){for(const x of items){if(x instanceof El){x.remove();x.parent=this;}this.children.push(x)}}
+ insertBefore(el,ref){el.remove();el.parent=this;this.children.splice(this.children.indexOf(ref),0,el)}
+ remove(){if(this.parent){const i=this.parent.children.indexOf(this);if(i>=0)this.parent.children.splice(i,1);this.parent=null}}
+ replaceChildren(){this.children.forEach(el=>{if(el instanceof El)el.parent=null});this.children=[]}
+ querySelector(q){if(q==='form')return this.form;throw Error('unsupported query '+q)}
+ querySelectorAll(q){return this.children.filter(el=>el instanceof El&&el.matches(q))}
+ matches(q){if(q==='a')return this.tagName==='A';if(q.startsWith('article'))return this.tagName==='ARTICLE'&&(!q.includes(':not')||!this.classList.contains('is-deleting'));return false}
+ closest(q){return this.matches(q)?this:this.parent?.closest(q)||null}
+ setAttribute(){}
+ animate(frames,options){const a={frames,options,cancel(){this.cancelled=true}};animations.push(a);return a}
+ showModal(){this.open=true} close(){this.open=false;this.onclose?.()}
+ focus(){} setCustomValidity(){} reportValidity(){}
+ setPointerCapture(){} addEventListener(){}
+ click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
+ getBoundingClientRect(){return {left:0,top:60}}
+}
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus']
+const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'?'dialog':'div')]))
+const main=new El('main'),area=new El('textarea'),nav=new El('nav')
+const document={querySelector:q=>({main,textarea:area,nav})[q],createElement:t=>new El(t)}
+main.append(elements.board)
+const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:false})},setTimeout:later,clearTimeout:id=>timers.delete(id),console,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
+vm.runInContext(js,context)
+const run=s=>vm.runInContext(s,context)
+const init=(zoom=1)=>{
+  timers.clear();animations.length=0;elements.editor.close()
+  run("gesture=null;points.clear();notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+}
+const noteCount=()=>run('notes.length')
+const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
+const event=(target,x,y,id=1)=>({target,clientX:x,clientY:y,pointerId:id,button:0})
+const down=(el,x=200,y=200,id=1)=>main.onpointerdown(event(el,x,y,id))
+const move=(el,x,y,id=1)=>main.onpointermove(event(el,x,y,id))
+const up=(el,x,y,id=1)=>main.onpointerup(event(el,x,y,id))
+const cancel=(el,x,y,id=1)=>main.onpointercancel(event(el,x,y,id))
+const track=()=>elements.board.children.find(x=>x.classList?.contains('swipe-track'))
+function swipe(el,dist){down(el);move(el,200-dist,200);up(el,200-dist,200);finishAnimations()}
+init();let c=card(0);down(c);up(c,200,200);assert.equal(elements.editor.open,true);assert.equal(noteCount(),4);elements.editor.close();console.log('PASS tap opens editor')
+init();c=card(0);down(c);move(c,180,200);assert.ok(track());assert.equal(track().classList.contains('is-armed'),false);up(c,180,200);finishAnimations();assert.equal(noteCount(),4);assert.equal(track(),undefined);assert.equal(c.style.transform,run('noteTransform(notes[0])'));console.log('PASS short swipe returns, no deletion')
+init();c=card(0);down(c);move(c,95,200);assert.equal(track().classList.contains('is-armed'),true);move(c,185,200);assert.equal(track().classList.contains('is-armed'),false);up(c,185,200);finishAnimations();assert.equal(noteCount(),4);console.log('PASS reverse before release cancels armed swipe')
+init();c=card(0);down(c);move(c,255,200);up(c,255,200);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);console.log('PASS right swipe does not edit or delete')
+init();const original=JSON.stringify(run('notes'));swipe(card(0),105);assert.equal(noteCount(),3);assert.equal(saved.notes.length,3);swipe(card(0),105);assert.equal(noteCount(),2);elements.undo.click();elements.undo.click();assert.equal(noteCount(),4);assert.equal(JSON.stringify(run('notes')),original);assert.equal(elements.undo.disabled,true);console.log('PASS two consecutive deletions and undo preserves order and content')
+init(.5);c=card(0);const ox=c.note.x,oy=c.note.y;down(c);advance(259);assert.equal(c.classList.contains('is-lifted'),false);advance(1);assert.equal(c.classList.contains('is-lifted'),true);move(c,150,245);up(c,150,245);assert.equal(c.note.x,ox-100);assert.equal(c.note.y,oy+90);assert.equal(noteCount(),4);assert.equal(c.classList.contains('is-lifted'),false);assert.equal(saved.notes.at(-1).x,ox-100);console.log('PASS long press picks up and moves at correct zoom')
+init();c=card(0);down(c);move(c,95,200);assert.ok(track().classList.contains('is-armed'));down(main,300,220,2);move(main,340,220,2);up(main,340,220,2);up(c,95,200);finishAnimations();assert.equal(noteCount(),4);assert.ok(run('z')>1);assert.equal(track(),undefined);console.log('PASS pinch cancels armed swipe and zooms')
+init();c=card(0);down(c);move(c,90,200);cancel(c,90,200);finishAnimations();assert.equal(noteCount(),4);console.log('PASS pointercancel never commits deletion')
+init();c=card(0);down(c);move(c,90,200);main.onlostpointercapture(event(c,90,200));finishAnimations();assert.equal(noteCount(),4);console.log('PASS lost capture never commits deletion')
+init();c=card(0);down(c);up(c,90,200);finishAnimations();assert.equal(noteCount(),3);console.log('PASS coalesced quick release still swipes')
+init(.1);c=card(0);swipe(c,43);assert.equal(noteCount(),3);init(3);swipe(card(0),95);assert.equal(noteCount(),4);swipe(card(0),97);assert.equal(noteCount(),3);console.log('PASS thresholds adapt to zoom within safe limits')
+init();c=card(0);down(c);up(c,200,200);elements.removeNote.click();assert.equal(noteCount(),3);elements.undo.click();assert.equal(noteCount(),4);console.log('PASS editor delete and undo still work')
+init();down(main);move(main,170,220);up(main,170,220);assert.equal(run('X'),-30);assert.equal(run('Y'),20);assert.equal(noteCount(),4);console.log('PASS background pan still works')
+init();c=card(0);down(c);advance(260);up(c,200,200);assert.equal(elements.editor.open,false);assert.equal(noteCount(),4);console.log('PASS long press without drag does not edit/delete')
