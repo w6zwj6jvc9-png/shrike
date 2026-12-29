@@ -1295,6 +1295,7 @@ const springProfiles={
  press:{k:1900,d:80},
  held:{k:1260,d:64}, // light paper under the finger
  land:{k:900,d:60},  // settles without a sudden stop
+ quickLand:{k:290/.9,d:24/.9}, // continuous memo: a short, slightly underdamped paper landing
  return:{k:610,d:48},// the pin pulls a cancelled swipe back
  peel:{k:950,d:58}   // a light paper leaving the board
 }
@@ -1970,6 +1971,24 @@ main.onwheel=e=>{
 // flight to real board coordinates. No clipboard surveillance in the background.
 let capturePull=null,composePull=null,ignoreClipboardClick=false,ignoreComposeClick=false
 const quickMotion={detach:5,returnRadius:18,side:43,up:24,throwTime:.14,maxThrow:162}
+const composeMotion={detach:8,minDistance:70,maxDistance:90,minFlick:22,velocity:550,resistance:.74,returnMs:230,flightMin:280,flightMax:380,refillMs:210}
+function composeThreshold(){return clamp((window.innerHeight||main.clientHeight)*.1,composeMotion.minDistance,composeMotion.maxDistance)}
+function cubicTravel(start,end,velocity,t,duration){
+ // Cubic trajectory with a measured initial tangent and zero final tangent.
+ // Unlike a canned ease-out, the first frame inherits the released finger.
+ const u=1-t,first=start+velocity*duration/3000
+ return u*u*u*start+3*u*u*t*first+(3*u*t*t+t*t*t)*end
+}
+let refillAnimation=null
+function stopRefill(){refillAnimation?.cancel();refillAnimation=null}
+function refillQuick(){
+ stopRefill()
+ if(reducedMotion()||!quickText.animate)return
+ refillAnimation=quickText.animate([
+  {transform:'translateY(16px) scale(.95)',opacity:0},
+  {transform:'translateY(0) scale(1)',opacity:1}
+ ],{duration:composeMotion.refillMs,easing:'cubic-bezier(0.16,1,0.3,1)'})
+}
 function captureOrigin(el){
  const r=el.getBoundingClientRect()
  return {x:r.left+(r.width||el.offsetWidth||44)/2,y:r.top+(r.height||el.offsetHeight||44)/2,vx:0,vy:0,scale:.82,angle:0}
@@ -2014,8 +2033,9 @@ function launchArrival(n,origin,index=0){
  const start={...origin,x:origin.x+index*6,y:origin.y-index*5}
  const distance=Math.hypot(start.x-target.x,start.y-target.y)
  const speed=Math.hypot(start.vx||0,start.vy||0)
- const duration=clamp(85+distance*.18+material.mass*10-speed*.018,105,215)
- const angle=start.angle||0,scale=start.scale||.82
+ const composed=!!start.composed
+ const duration=composed?clamp(300+distance*.15-speed*.022,composeMotion.flightMin,composeMotion.flightMax):clamp(85+distance*.18+material.mass*10-speed*.018,105,215)
+ const angle=start.angle||0,scale=start.width?clamp(start.scale*start.width/target.card.offsetWidth,.1,2):start.scale||.82
  let elapsed=0,job
  function cancel(){
   ghost.remove();if(job)motionEngine.remove(job)
@@ -2036,11 +2056,22 @@ function launchArrival(n,origin,index=0){
   const impulse=Math.sin(Math.PI*t)*(duration/1000)*.32
   const maxImpulse=Math.min(120,distance*.6+32)
   const vx=clamp(start.vx||0,-2100,2100),vy=clamp(start.vy||0,-2100,2100)
-  const x=start.x+(end.x-start.x)*mix+clamp(vx*impulse,-maxImpulse,maxImpulse)
-  const y=start.y+(end.y-start.y)*mix+clamp(vy*impulse,-maxImpulse,maxImpulse)-Math.sin(Math.PI*t)*Math.min(20,distance*.04)
-  const lean=Math.sin(Math.PI*t)*material.sway*(vx<0?-1:1)*1.7
+  let x,y,progress=mix
+  if(composed){
+   // Fast ease-out, but keep the first tangent in the real release direction,
+   // including a downward toss that curves back towards the board.
+   const tx=speed>40?vx:(end.x-start.x)*1800/duration
+   const ty=speed>40?vy:(end.y-start.y)*1800/duration
+   x=cubicTravel(start.x,end.x,tx,t,duration)
+   y=cubicTravel(start.y,end.y,ty,t,duration)
+   progress=1-Math.pow(1-t,3)
+  }else{
+   x=start.x+(end.x-start.x)*mix+clamp(vx*impulse,-maxImpulse,maxImpulse)
+   y=start.y+(end.y-start.y)*mix+clamp(vy*impulse,-maxImpulse,maxImpulse)-Math.sin(Math.PI*t)*Math.min(20,distance*.04)
+  }
+  const lean=Math.sin(Math.PI*t)*Math.min(4,material.sway*1.7)*(vx<0?-1:1)
   const flex=Math.sin(Math.PI*t)*material.flex*1.4
-  paintQuick(ghost,x,y,scale+(end.scale-scale)*mix,angle+(end.angle-angle)*mix+lean,flex)
+  paintQuick(ghost,x,y,scale+(end.scale-scale)*progress,angle+(end.angle-angle)*progress+lean,flex)
   if(t>=1){
    cancel()
    // The familiar material solver handles the last short settling phase.
@@ -2049,7 +2080,7 @@ function launchArrival(n,origin,index=0){
    p.s=1-(n.type==='photo'?.006:n.type==='link'?.013:.023)*hit
    p.r=(n.r||0)+material.sway*.48*hit*(start.vx<0?-1:1)
    if(!n.spiked){p.b=material.flex*.64*hit;p.my=material.meshFlex*.55*hit;p.vb=-material.flex*12}
-   drawPaper(p);aimPaper(p,restingPaper(card),'land')
+   drawPaper(p);aimPaper(p,restingPaper(card),composed?'quickLand':'land')
    return false
   }
   return true
@@ -2060,7 +2091,7 @@ function beginPull(e,el,originEl=el){
  const origin=captureOrigin(originEl),p={id:e.pointerId,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,time:e.timeStamp||0,history:[],origin,detached:false,ghost:null}
  p.history.push({x:p.x,y:p.y,t:p.time})
  p.offsetX=origin.x-p.sx;p.offsetY=origin.y-p.sy
- if(originEl!==el){p.offsetX=clamp(p.offsetX,-100,100);p.offsetY-=24;p.composer=true}else{p.offsetX=clamp(origin.x,92,Math.max(92,innerWidth-92))-p.sx;p.offsetY=-38}
+ if(originEl!==el){p.composer=true;p.origin.scale=1}else{p.offsetX=clamp(origin.x,92,Math.max(92,innerWidth-92))-p.sx;p.offsetY=-38}
  if(e.pointerType!=='direct-touch')try{el.setPointerCapture(e.pointerId)}catch{}
  return p
 }
@@ -2070,7 +2101,23 @@ function samplePull(p,e){
  while(p.history.length>1&&p.time-p.history[0].t>100)p.history.shift()
  if(p.history.length>8)p.history.shift()
  const first=p.history[0],seconds=Math.max(.012,(p.time-first.t)/1000)
- const velocity={vx:clamp((p.x-first.x)/seconds,-2100,2100),vy:clamp((p.y-first.y)/seconds,-2100,2100)}
+ let velocity={vx:clamp((p.x-first.x)/seconds,-2100,2100),vy:clamp((p.y-first.y)/seconds,-2100,2100)}
+ if(p.composer){
+  const prev=p.history.at(-2),moving=prev&&Math.hypot(p.x-prev.x,p.y-prev.y)>=1
+  if(moving){
+   p.lastMoveAt=p.time
+   const delta=Math.max(12,p.time-prev.t)/1000
+   const vx=clamp((p.x-prev.x)/delta,-2100,2100),vy=clamp((p.y-prev.y)/delta,-2100,2100)
+   velocity={vx,vy}
+   // A reversal must not reuse the earlier throw's direction.
+   if(p.velocity&&Math.sign(vy)===Math.sign(p.velocity.vy))velocity={vx:vx*.75+p.velocity.vx*.25,vy:vy*.75+p.velocity.vy*.25}
+   p.lastVelocity=velocity
+  }else{
+   const pause=p.time-(p.lastMoveAt??p.time)
+   const factor=clamp((85-pause)/45,0,1)
+   velocity={vx:(p.lastVelocity?.vx||0)*factor,vy:(p.lastVelocity?.vy||0)*factor}
+  }
+ }
  p.velocity=velocity
  return velocity
 }
@@ -2098,9 +2145,9 @@ function startClipboardPreview(p){
 function releasePreview(p){if(p?.objectURL){URL.revokeObjectURL(p.objectURL);p.objectURL=null}}
 function followPull(p,e,n){
  const velocity=samplePull(p,e),dx=p.x-p.sx,dy=p.y-p.sy,dist=Math.hypot(dx,dy)
- if(dist>=quickMotion.detach&&!p.detached){
+ if(dist>=(p.composer?composeMotion.detach:quickMotion.detach)&&!p.detached){
   p.detached=true;p.ghost=quickGhost(n)
-  if(p.composer){quickComposer.classList.add('is-pulling')}
+  if(p.composer){stopRefill();quickComposer.classList.add('is-pulling');p.ghost.classList.add('compose-paper');p.ghost.style.width=Math.min(340,quickText.getBoundingClientRect().width||260)+'px'}
   else startClipboardPreview(p)
  }
  if(!p.detached)return
@@ -2108,29 +2155,55 @@ function followPull(p,e,n){
  const angle=reducedMotion()?0:clamp(velocity.vx/340,-material.sway*2.6,material.sway*2.6)
  // A substantial, opaque piece of paper is already visible at breakaway.
  // The paper remains fixed to the original contact point as it moves.
- const reveal=clamp((dist-quickMotion.detach)/24,0,1),scale=.66+.19*reveal
- p.drawn={x:p.x+p.offsetX,y:p.y+p.offsetY,scale,angle,vx:velocity.vx,vy:velocity.vy}
- p.ghost.style.opacity=String(.87+.13*reveal)
+ const action=pullAction(p),armed=action!=='cancel'
+ if(p.composer){
+  const threshold=action==='spike'?quickMotion.side:composeThreshold()
+  const axis=Math.abs(dx)>Math.abs(dy)*1.28?Math.abs(dx):Math.abs(dy)
+  const resistance=composeMotion.resistance+(1-composeMotion.resistance)*clamp((axis-threshold)/36,0,1)
+  const scale=armed?.96:1
+  p.drawn={x:p.origin.x+dx*resistance,y:p.origin.y+dy*resistance,scale,width:p.ghost.offsetWidth,angle,vx:velocity.vx,vy:velocity.vy,composed:true}
+  p.ghost.style.opacity='1'
+  p.ghost.classList.toggle('is-send-ready',armed)
+  quickComposer.classList.toggle('is-send-ready',armed)
+  if(armed&&!p.feedback){p.feedback=true;if(!reducedMotion())try{navigator.vibrate?.(10)}catch{}}
+ }else{
+  const reveal=clamp((dist-quickMotion.detach)/24,0,1),scale=.66+.19*reveal
+  p.drawn={x:p.x+p.offsetX,y:p.y+p.offsetY,scale,angle,vx:velocity.vx,vy:velocity.vy}
+  p.ghost.style.opacity=String(.87+.13*reveal)
+ }
  paintQuick(p.ghost,p.drawn.x,p.drawn.y,p.drawn.scale,angle,reducedMotion()?0:clamp(-velocity.vy/750,-material.flex,material.flex))
- p.ghost.classList.toggle('is-spike-ready',pullAction(p)==='spike')
+ p.ghost.classList.toggle('is-spike-ready',action==='spike')
 }
 function pullAction(p){
  const dx=p.x-p.sx,dy=p.y-p.sy
  if(!p.detached||Math.hypot(dx,dy)<quickMotion.returnRadius)return 'cancel'
- if(Math.abs(dx)>Math.abs(dy)*1.28&&Math.abs(dx)>=quickMotion.side)return dx>0?'spike':'cancel'
+ if(Math.abs(dx)>Math.abs(dy)*1.28)return Math.abs(dx)>=quickMotion.side&&dx>0?'spike':'cancel'
+ if(p.composer){
+  if(Math.abs(dy)<Math.abs(dx)*.85)return 'cancel'
+  const vy=p.velocity?.vy||0
+  return Math.abs(dy)>=composeThreshold()||(Math.abs(dy)>=composeMotion.minFlick&&Math.abs(vy)>=composeMotion.velocity&&dy*vy>0)?'drop':'cancel'
+ }
  return dy< -quickMotion.up?'drop':'cancel'
 }
-function discardPull(p){p?.ghost?.remove();releasePreview(p);if(p?.composer)quickComposer?.classList.remove('is-pulling')}
+function discardPull(p){p?.ghost?.remove();releasePreview(p);if(p?.composer)quickComposer?.classList.remove('is-pulling','is-send-ready')}
 function returnPull(p){
- if(p?.composer)quickComposer?.classList.remove('is-pulling')
+ if(p?.composer)quickComposer?.classList.remove('is-pulling','is-send-ready')
  if(!p?.ghost||!p.drawn||reducedMotion()){discardPull(p);return}
  const ghost=p.ghost,start=p.drawn,origin=p.origin
  let time=0
+ const spring={x:start.x,y:start.y,s:start.scale,vx:0,vy:0,vs:0}
  const job=(dt,_t,elapsed)=>{
   time+=Math.max(dt,elapsed||0)
-  const t=clamp(time/122,0,1),a=1-Math.pow(1-t,3)
-  paintQuick(ghost,start.x+(origin.x-start.x)*a,start.y+(origin.y-start.y)*a,start.scale*(1-.75*a),start.angle*(1-a))
-  ghost.style.opacity=String(Math.max(0,1-a))
+  const t=clamp(time/(p.composer?composeMotion.returnMs:122),0,1),a=1-Math.pow(1-t,3)
+  if(p.composer){
+   // k=415, damping=32, mass=.8. No overshoot beyond the input.
+   for(const axis of ['x','y','s'])springStep(spring,axis,axis==='s'?1:origin[axis],415/.8,32/.8,dt)
+   paintQuick(ghost,spring.x,spring.y,spring.s,start.angle*(1-a))
+   ghost.style.opacity=String(1-clamp((t-.35)/.65,0,1))
+  }else{
+   paintQuick(ghost,start.x+(origin.x-start.x)*a,start.y+(origin.y-start.y)*a,start.scale*(1-.75*a),start.angle*(1-a))
+   ghost.style.opacity=String(Math.max(0,1-a))
+  }
   if(t>=1){ghost.remove();releasePreview(p);return false}
   return true
  }
@@ -2159,7 +2232,11 @@ capture.onpointerup=e=>{
  if(!p.detached)return fromClipboard({launch:p.origin})
  if(action==='drop'||action==='spike'){
   const drop=action==='drop'
-  return fromClipboard({spot:drop?projectedDrop(p):swatchSpot(),exact:drop,spiked:action==='spike',launch:p.drawn||p.origin},p.prepared).finally(()=>discardPull(p))
+  const options={spot:drop?projectedDrop(p):swatchSpot(),exact:drop,spiked:action==='spike',launch:p.drawn||p.origin}
+  // Do not leave a placeholder covering the board during iOS permission UI.
+  // The saved paper starts from the release point once data is available.
+  discardPull(p)
+  return fromClipboard(options,p.prepared)
  }else returnPull(p)
 }
 capture.onpointercancel=capture.onlostpointercapture=e=>{
@@ -2173,19 +2250,27 @@ capture.onclick=e=>{
 }
 // Native touch events supply a stable target and trusted touchend on iOS.
 // Pointer events continue to handle mouse and pen without duplicate actions.
-function installDirectTouch(el){
+function installDirectTouch(el,{nativeTap=false}={}){
  let identifier=null
  const normalized=(e,t)=>({pointerType:'direct-touch',pointerId:t.identifier,button:0,clientX:t.clientX,clientY:t.clientY,timeStamp:e.timeStamp,preventDefault:()=>e.preventDefault()})
  const find=e=>Array.from(e.changedTouches||[]).find(t=>t.identifier===identifier)
  el.ontouchstart=e=>{
   if(identifier!==null||e.touches.length!==1)return
-  const t=e.changedTouches[0];identifier=t.identifier;e.preventDefault();el.onpointerdown(normalized(e,t))
+  const t=e.changedTouches[0];identifier=t.identifier;if(!nativeTap)e.preventDefault();el.onpointerdown(normalized(e,t))
  }
- el.ontouchmove=e=>{const t=find(e);if(t){e.preventDefault();el.onpointermove(normalized(e,t))}}
- el.ontouchend=e=>{const t=find(e);if(!t)return;identifier=null;e.preventDefault();return el.onpointerup(normalized(e,t))}
+ el.ontouchmove=e=>{const t=find(e);if(t){el.onpointermove(normalized(e,t));if(!nativeTap||capturePull?.detached)e.preventDefault()}}
+ el.ontouchend=e=>{
+  const t=find(e);if(!t)return;identifier=null
+  if(nativeTap&&capturePull&&!capturePull.detached&&Math.hypot(t.clientX-capturePull.sx,t.clientY-capturePull.sy)<quickMotion.detach){
+   // Leave ordinary iOS taps to the trusted native click. Safari may reject
+   // its async clipboard API from a manually handled touch sequence.
+   capturePull=null;ignoreClipboardClick=false;return
+  }
+  e.preventDefault();return el.onpointerup(normalized(e,t))
+ }
  el.ontouchcancel=e=>{const t=find(e);if(!t)return;identifier=null;e.preventDefault();el.onpointercancel(normalized(e,t))}
 }
-installDirectTouch(capture)
+installDirectTouch(capture,{nativeTap:true})
 function adjustQuickViewport(){
  if(!quickComposer||quickComposer.hidden)return
  const viewport=window.visualViewport
@@ -2195,7 +2280,7 @@ function adjustQuickViewport(){
 }
 function closeQuickComposer(){
  if(!quickComposer||quickComposer.hidden)return
- discardPull(composePull);composePull=null
+ discardPull(composePull);composePull=null;stopRefill()
  quickComposer.hidden=true
  document.body?.classList.remove('is-quick-composing')
  quickText.blur?.()
@@ -2222,7 +2307,7 @@ function sendQuick({spiked=false,launch=null,keep=false}={}){
  quickText.value='';quickText.style.height=''
  if(!keep)closeQuickComposer()
  storeCapture([{type:'memo',text,extra:''}],spot,{undo:true,spiked,launch:origin})
- if(keep)quickText.focus()
+ if(keep){refillQuick();if(document.activeElement!==quickText)quickText.focus()}
  return true
 }
 if(quickComposer&&quickText&&quickSend){
@@ -2231,7 +2316,7 @@ if(quickComposer&&quickText&&quickSend){
  quickText.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Escape'){e.preventDefault();closeQuickComposer()}else if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();sendQuick()}}
  quickSend.onpointerdown=e=>{
   if(e.pointerType==='touch'||e.button!==0||composePull)return
-  e.preventDefault();ignoreComposeClick=false
+  e.preventDefault();ignoreComposeClick=false;stopRefill()
   composePull=beginPull(e,quickSend,quickText)
  }
  quickSend.onpointermove=e=>{if(e.pointerType!=='touch'&&composePull?.id===e.pointerId)followPull(composePull,e,{type:'memo',text:quickText.value.trim()||' '})}

@@ -386,13 +386,13 @@ elements.quickText.value=''
 console.log('PASS tapping empty board dismisses the composer without deleting its unfinished draft')
 init();nav.children[1].click();elements.quickText.value='スワイプで追加'
 elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
-elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,480));assert.equal(run('composePull.drawn.x'),252);assert.equal(run('composePull.drawn.y'),456);assert.ok(run('composePull.drawn.scale')>.8);assert.equal(elements.quickComposer.classList.contains('is-pulling'),true);assert.equal(noteCount(),4)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,480));assert.equal(run('composePull.drawn.x'),168);assert.ok(Math.abs(run('composePull.drawn.y')-(556-76*.74))<.01);assert.equal(run('composePull.drawn.scale'),.96);assert.equal(elements.quickComposer.classList.contains('is-pulling'),true);assert.equal(noteCount(),4)
 elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,480));elements.quickSend.onclick()
 assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).text,'スワイプで追加');assert.equal(elements.quickComposer.hidden,false)
 elements.quickText.value='刺す';elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
 elements.quickSend.onpointermove(quickEvent(elements.quickSend,405,556));elements.quickSend.onpointerup(quickEvent(elements.quickSend,405,556))
 assert.equal(saved.notes.at(-1).spiked,true);assert.equal(noteCount(),6)
-console.log('PASS swipe up commits once, follows the finger exactly, and right swipe spikes')
+console.log('PASS swipe up commits once with paper resistance and right swipe spikes')
 init();nav.children[1].click();elements.quickText.value='未追加'
 elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
 elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,490));elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,556));elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,556))
@@ -442,7 +442,7 @@ elements.capture.ontouchstart(touch(77,742));advance(30);elements.capture.ontouc
 assert.equal(run('capturePull.detached'),true);assert.ok(run('capturePull.drawn.scale')>.66);assert.equal(clipboardReads,0)
 advance(25);elements.capture.ontouchmove(touch(120,530));await elements.capture.ontouchend(touch(120,530,247,true))
 elements.capture.onclick();assert.equal(noteCount(),5);assert.equal(clipboardReads,1)
-elements.capture.ontouchstart(touch(77,742));await elements.capture.ontouchend(touch(77,742,247,true));elements.capture.onclick()
+elements.capture.ontouchstart(touch(77,742));await elements.capture.ontouchend(touch(77,742,247,true));await elements.capture.onclick()
 assert.equal(noteCount(),6);assert.equal(clipboardReads,2)
 console.log('PASS native iOS-style touch drag and tap use the trusted release exactly once; no duplicate pointer/click')
 init();nav.children[1].click();elements.quickText.value='タッチで単体'
@@ -452,6 +452,44 @@ nav.children[1].click();elements.quickText.value='タッチで連投'
 elements.quickSend.ontouchstart(touch(352,556));advance(15);elements.quickSend.ontouchmove(touch(352,475));elements.quickSend.ontouchend(touch(352,475,247,true))
 assert.equal(noteCount(),6);assert.equal(elements.quickComposer.hidden,false)
 console.log('PASS touch tap closes while touch upward flick keeps the input open')
+init();nav.children[1].click();elements.quickText.value='短い速いフリック'
+let buzzes=0;context.navigator.vibrate=ms=>{assert.equal(ms,10);buzzes++}
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(32)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,524))
+assert.equal(run('pullAction(composePull)'),'drop');assert.equal(buzzes,1)
+advance(8);elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,524))
+assert.equal(noteCount(),5);assert.equal(elements.quickComposer.hidden,false);assert.equal(elements.quickText.value,'')
+assert.equal(animations.at(-1).options.duration,210)
+assert.equal(buzzes,1)
+frames(15);assert.equal(run('activeArrivals.size'),1);frames(12);assert.equal(run('activeArrivals.size'),0)
+console.log('PASS short fast flick qualifies at 550px/s and refills immediately while flight continues')
+init();nav.children[1].click();elements.quickText.value='遅い短いフリック'
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(160)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,524));advance(120)
+assert.equal(run('pullAction(composePull)'),'cancel')
+elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,524))
+assert.equal(noteCount(),4);assert.equal(elements.quickText.value,'遅い短いフリック')
+frames(17);assert.equal(body.children.filter(el=>el.classList?.contains('capture-flight')).length,0)
+console.log('PASS slow short gesture cancels and returns in 230ms without losing text')
+init();nav.children[1].click();elements.quickText.value='下に弾く'
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(45)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,594));advance(6)
+elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,594))
+assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).text,'下に弾く')
+assert.equal(elements.quickComposer.hidden,false);assert.equal(elements.quickText.value,'')
+console.log('PASS downward flick sends and preserves composer')
+init();nav.children[1].click();elements.quickText.value='引き返し'
+elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(20)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,460));advance(25)
+elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,526));advance(2)
+elements.quickSend.onpointerup(quickEvent(elements.quickSend,352,526))
+assert.equal(noteCount(),4);assert.equal(elements.quickText.value,'引き返し')
+console.log('PASS reversing toward input cancels short flick after crossing the threshold')
+assert.ok(Math.abs(run('cubicTravel(0,300,850,.00001,330)/(.00001*.330)')-850)<.1)
+assert.equal(run('cubicTravel(0,300,850,1,330)'),300)
+console.log('PASS composed flight inherits release tangent and ends at exact destination')
+delete context.navigator.vibrate
+
 init();context.navigator.clipboard={read:async()=>{throw Error('permission denied')}}
 await run('fromClipboard()');assert.equal(elements.captureDialog.open,true);assert.equal(elements.captureSave.hidden,true)
 await document.onpaste({target:elements.captureText,clipboardData:{files:[],types:['text/plain'],getData:t=>t==='text/plain'?'ネイティブ貼り付け':''},preventDefault(){}})
