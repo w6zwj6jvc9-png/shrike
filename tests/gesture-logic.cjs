@@ -25,7 +25,7 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
 const document={querySelector:q=>({main,textarea:area,nav})[q],createElement:t=>new El(t)}
@@ -178,10 +178,10 @@ assert.equal(run("httpURL('javascript:alert(1)')"),'')
 assert.equal(run("imageURL('javascript:alert(1)')"),'')
 assert.equal(run("captureCandidate({uri:'# comment\\nhttps://example.test/page'}).text"),'https://example.test/page')
 console.log('PASS incoming image links, page links and excerpts are classified safely')
-init(2);run("X=10;Y=20;storeCapture([{type:'photo',text:'',extra:'data:image/png;base64,AAAA'}],swatchSpot(210,260))")
-assert.equal(noteCount(),5);assert.equal(run('notes.at(-1).x'),-45);assert.equal(run('notes.at(-1).y'),60)
+init(2);const beforePlacement=JSON.stringify(run('notes.map(n=>[n.x,n.y,n.r])'));run("X=10;Y=20;storeCapture([{type:'photo',text:'',extra:'data:image/png;base64,AAAA',aspect:1.5}],swatchSpot(210,260))")
+assert.equal(noteCount(),5);assert.equal(JSON.stringify(run('notes.slice(0,4).map(n=>[n.x,n.y,n.r])')),beforePlacement);assert.ok(run("[...board.querySelectorAll('article')].slice(0,4).every(c=>!overlaps(cardBounds(c),cardBounds(board.querySelectorAll('article').at(-1))))"))
 assert.equal(saved.notes.at(-1).type,'photo');assert.equal(saved.notes.at(-1).extra,'data:image/png;base64,AAAA')
-console.log('PASS external image is placed at board-space drop location and persisted')
+console.log('PASS external image finds vacant board space without moving other cards')
 init();assert.equal(run("acceptsDrag({types:['Files']})"),true);assert.equal(run("acceptsDrag({types:['text/uri-list']})"),true);assert.equal(run("acceptsDrag({types:['application/unknown']})"),false)
 console.log('PASS supported drag types accepted without hijacking unrelated inputs')
 
@@ -201,6 +201,34 @@ run('edit(notes[0]);switchTextType.onclick()');assert.equal(run('editType'),'mem
 assert.equal(run('notes[0].type'),'memo');assert.equal(run('notes[0].quoteSource'),'https://example.test/source')
 run('edit(notes[0]);switchTextType.onclick()');assert.equal(elements.detail.value,'https://example.test/source');elements.editor.close()
 console.log('PASS memo and quote conversion preserves content, position, and original source on round trip')
+
+// Long hold + second finger changes only paper size, not board scale.
+init();c=card(0);const geometryBefore=JSON.stringify(run('notes.map(n=>[n.x,n.y,n.r,n.size])'))
+down(c,100,200,1);advance(160);assert.equal(run('gesture.mode'),'hold')
+down(c,200,200,2);assert.equal(run('gesture.mode'),'card-pinch')
+move(c,250,200,2);near(run('noteSize(gesture.card.note)'),1.5);near(run('z'),1);near(run('X'),0);near(run('Y'),0)
+up(c,250,200,2);assert.equal(run('gesture.mode'),'hold');up(c,100,200,1);finishAnimations()
+near(run('noteSize(notes[0])'),1.5);assert.equal(elements.editor.open,false)
+assert.equal(saved.notes[0].size,1.5);assert.equal(c.style.transform,run('noteTransform(notes[0])'))
+elements.undo.click();assert.equal(JSON.stringify(run('notes.map(n=>[n.x,n.y,n.r,n.size])')),geometryBefore)
+console.log('PASS long hold then pinch resizes only one card, saves it, and supports undo')
+init();c=card(0);down(c,100,200,1);down(c,200,200,2);move(c,240,200,2);near(run('z'),1.4);near(run('noteSize(notes[0])'),1);up(c,240,200,2);up(c,100,200,1);
+console.log('PASS immediate two-finger gesture still zooms the entire board even on a card')
+init();c=card(0);down(c,100,200,1);advance(160);down(c,200,200,2);move(c,800,200,2);near(run('noteSize(captureCandidate({text:"x"}))'),1);near(run('noteSize(gesture.card.note)'),2.25);move(c,790,200,2);assert.ok(run('noteSize(gesture.card.note)<2.25'));up(c,790,200,2);cancel(c,100,200,1);finishAnimations();assert.equal(noteCount(),4);assert.equal(elements.editor.open,false)
+console.log('PASS card scale clamps, reverses immediately, and never deletes on cancellation')
+init();c=card(0);run('edit(notes[0])');elements.cardSize.value='150';elements.cardSize.oninput();elements.editor.form.onsubmit({preventDefault(){}});near(run('noteSize(notes[0])'),1.5);near(parseFloat(run('notes[0].size')),1.5);
+console.log('PASS card size is editable without multitouch')
+init();run('notes=samples.map((n,i)=>({...n,size:[1.5,.75,1.2,1,.6,1][i]}));render()')
+const beforeArrange=JSON.stringify(run('notes.map(n=>[n.x,n.y,n.r,n.size,n.text])'))
+elements.arrange.click();finishAnimations()
+assert.ok(run("(()=>{const a=[...board.querySelectorAll('article')].map(cardBounds);return a.every((b,i)=>a.slice(i+1).every(c=>!overlaps(b,c,1)))})()"))
+assert.notEqual(JSON.stringify(run('notes.map(n=>[n.x,n.y,n.r,n.size,n.text])')),beforeArrange)
+assert.equal(JSON.stringify(run('notes.map(n=>n.size)')),JSON.stringify([1.5,.75,1.2,1,.6,1]))
+elements.undo.click();finishAnimations();assert.equal(JSON.stringify(run('notes.map(n=>[n.x,n.y,n.r,n.size,n.text])')),beforeArrange)
+console.log('PASS automatic composition fits differently sized objects without overlap and can be undone')
+init();run('notes=[];render()');for(let i=0;i<12;i++)run("storeCapture([{type:'memo',text:'note',extra:''}],swatchSpot())")
+assert.ok(run("(()=>{const a=[...board.querySelectorAll('article')].map(cardBounds);return a.every((b,i)=>a.slice(i+1).every(c=>!overlaps(b,c,1)))})()"))
+console.log('PASS consecutive additions avoid stacking on top of one another')
 ;(async()=>{
  init();let prevented=false
  await main.ondrop({dataTransfer:{types:['text/plain'],files:[],getData:t=>t==='text/plain'?'https://example.test/page':''},clientX:200,clientY:240,preventDefault(){prevented=true}})

@@ -13,6 +13,7 @@ for(const type in labels){
  document.querySelector('nav').append(btn)
 }
 capture.innerHTML=icon('M8 4h8v4H8z M8 6H5v15h14V6h-3 M9 14h6 M12 11v6')
+arrange.innerHTML=icon('M3 3h10v10H3z M16 3h5v6h-5z M16 12h5v9h-5z M3 16h10v5H3z')
 undo.innerHTML=icon('M9 5l-6 6 6 6 M3 11h11q7 0 7 8')
 help.innerHTML=icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 5 2q-2 1-2 3 M12 17h.1')
 help.onclick=()=>{stopBoardGlide();guide.showModal()}
@@ -71,8 +72,11 @@ function persist(message="✓ 保存済み"){
  tx.oncomplete=()=>statusText.textContent=typeof message==='string'?message:'✓ 保存済み'
  tx.onabort=failed
 }
+const MIN_CARD_SIZE=.55,MAX_CARD_SIZE=2.25
+function noteSize(n){const v=Number(n.size);return Number.isFinite(v)&&v>0?Math.max(MIN_CARD_SIZE,Math.min(MAX_CARD_SIZE,v)):1}
+function defaultCardSize(type){return {photo:1.08,memo:1,quote:.95,link:.85}[type]||1}
 function noteTransform(n,dx=0,dy=0,dr=0,s=1){
- return 'translate('+(n.x+dx)+'px,'+(n.y+dy)+'px) rotate('+((n.r||0)+dr)+'deg) scale('+s+')'
+ return 'translate('+(n.x+dx)+'px,'+(n.y+dy)+'px) rotate('+((n.r||0)+dr)+'deg) scale('+(noteSize(n)*s)+')'
 }
 function position(el,n){el.style.transform=noteTransform(n)}
 function render(){
@@ -94,6 +98,15 @@ function render(){
    const img=add('img')
    img.draggable=false
    img.referrerPolicy="no-referrer"
+   const knownRatio=n.aspect||(n.extra==='lake.jpg'||n.extra==='coffee.jpg'?700/467:0)
+   if(knownRatio>0)img.style.aspectRatio=String(knownRatio)
+   img.onload=()=>{
+    if(!n.aspect&&img.naturalWidth&&img.naturalHeight){
+     n.aspect=img.naturalWidth/img.naturalHeight
+     img.style.aspectRatio=String(n.aspect)
+     if(boardReady&&notes.includes(n))persist()
+    }
+   }
    img.src=n.extra
    img.alt=n.text?'':'保存した画像'
    if(n.text)add('div',n.text).className='photo-caption'
@@ -125,12 +138,16 @@ function render(){
   board.append(el)
  })
  undo.disabled=!deleted.length
+ arrange.disabled=notes.length<2
 }
-let current,picture,reading,editType,draftCitation
+let current,picture,reading,editType,draftCitation,sizeEdited
 editor.onclose=()=>{reading=null;save.disabled=false}
 function edit(n,value='',image=''){
  stopBoardGlide()
  current=n
+ sizeEdited=false
+ cardSize.value=String(Math.round((notes.includes(n)?noteSize(n):defaultCardSize(n.type))*100))
+ sizeValue.textContent=cardSize.value+'%'
  editType=n.type
  draftCitation=n.type==='quote'?n.extra||'':n.quoteSource||''
  heading.textContent=labels[editType]
@@ -152,6 +169,7 @@ function edit(n,value='',image=''){
  editor.showModal()
  if(file.hidden)area.focus()
 }
+cardSize.oninput=()=>{sizeEdited=true;sizeValue.textContent=cardSize.value+'%'}
 switchTextType.onclick=()=>{
  if(!['memo','quote'].includes(editType))return
  if(editType==='quote')draftCitation=detail.value
@@ -262,15 +280,16 @@ function canDisplayImage(src){
   let finished=false
   const end=ok=>{if(finished)return;finished=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(ok)}
   const timer=setTimeout(()=>end(false),6000)
-  img.onload=()=>end(img.naturalWidth>0);img.onerror=()=>end(false)
+  img.onload=()=>end(img.naturalWidth>0?{aspect:img.naturalHeight?img.naturalWidth/img.naturalHeight:0}:false);img.onerror=()=>end(false)
   img.src=src
  })
 }
 async function getCapturedImage(url){
  // Copy image bytes when permitted; a visible external URL is an online-only fallback.
  if(url.startsWith('data:')){
-  if(url.length>42*1024*1024||!await canDisplayImage(url))throw Error('画像を読み込めません')
-  return {extra:url,remote:false}
+  const decoded=url.length<=42*1024*1024&&await canDisplayImage(url)
+  if(!decoded)throw Error('画像を読み込めません')
+  return {extra:url,remote:false,aspect:decoded.aspect}
  }
  const control=new AbortController()
  const timeout=setTimeout(()=>control.abort(),6000)
@@ -280,10 +299,12 @@ async function getCapturedImage(url){
   const blob=await response.blob()
   if(!/^image\//i.test(blob.type))throw Error('画像形式ではありません')
   const extra=await fileAsData(blob)
-  if(!await canDisplayImage(extra))throw Error('画像を読み込めません')
-  return {extra,remote:false}
+  const decoded=await canDisplayImage(extra)
+  if(!decoded)throw Error('画像を読み込めません')
+  return {extra,remote:false,aspect:decoded.aspect}
  }catch{
-  if(httpURL(url)&&await canDisplayImage(url))return {extra:url,remote:true}
+  const decoded=httpURL(url)&&await canDisplayImage(url)
+  if(decoded)return {extra:url,remote:true,aspect:decoded.aspect}
   throw Error('画像を取り込めません。画像そのものをコピーするか、写真に保存して追加してください。')
  }finally{clearTimeout(timeout)}
 }
@@ -293,11 +314,91 @@ function swatchSpot(clientX,clientY){
  const y=Number.isFinite(clientY)?clientY-rect.top:main.clientHeight*.4
  return {x:(x-X)/z,y:(y-Y)/z}
 }
+// Screen-independent, rotated bounds used by placement and the fit control.
+// Coordinates remain the unscaled paper's top-left; scale happens about its
+// center, so a size change doesn't unexpectedly move a card.
+function cardMetrics(card,angle=card.note.r||0){
+ const n=card.note,w=card.offsetWidth|| (n.type==='photo'?290:260)
+ let h=card.offsetHeight||140
+ if(n.type==='photo'){
+  const ratio=n.aspect|| (n.extra==='lake.jpg'||n.extra==='coffee.jpg'?700/467:1.33)
+  h=Math.max(h,Math.min(360,w/ratio)+(n.text?34:0))
+ }
+ const a=angle*Math.PI/180,cs=Math.abs(Math.cos(a)),sn=Math.abs(Math.sin(a)),size=noteSize(n)
+ return {w,h,bw:(w*cs+h*sn)*size,bh:(w*sn+h*cs)*size}
+}
+function boxAt(m,cx,cy){
+ return {l:cx-m.bw/2,t:cy-m.bh/2,r:cx+m.bw/2,b:cy+m.bh/2}
+}
+function cardBounds(card){
+ const m=cardMetrics(card),n=card.note
+ return boxAt(m,n.x+m.w/2,n.y+m.h/2)
+}
+function overlaps(a,b,gap=0){
+ return a.l<b.r+gap&&a.r>b.l-gap&&a.t<b.b+gap&&a.b>b.t-gap
+}
+function tilt(i,type){
+ const values=[-2.7,1.8,-1.2,2.6,-1.7,.7,1.4]
+ return values[i%values.length]*(type==='photo'?.65:1)
+}
+function viewportBox(){
+ const reserve=innerWidth<=760?130:100
+ return {l:(18-X)/z,t:(18-Y)/z,r:(main.clientWidth-18-X)/z,b:(Math.max(70,main.clientHeight-reserve)-Y)/z}
+}
+function placeCard(card,occupied,spot){
+ const m=cardMetrics(card),gap=16
+ const preferred={x:spot.x,y:spot.y-30+m.h/2}
+ const view=viewportBox()
+ const options=[preferred]
+ const add=(x,y)=>{if(Number.isFinite(x+y))options.push({x,y})}
+ // Fill nearby gaps using actual edges and centers, not a rigid grid.
+ const closest=[...occupied].sort((a,b)=>Math.hypot((a.l+a.r)/2-preferred.x,(a.t+a.b)/2-preferred.y)-Math.hypot((b.l+b.r)/2-preferred.x,(b.t+b.b)/2-preferred.y)).slice(0,36)
+ for(const o of closest){
+  const side=[o.l-gap-m.bw/2,o.r+gap+m.bw/2]
+  const vert=[o.t-gap-m.bh/2,o.b+gap+m.bh/2]
+  for(const x of side)for(const y of [o.t+m.bh/2,(o.t+o.b)/2,o.b-m.bh/2,preferred.y])add(x,y)
+  for(const y of vert)for(const x of [o.l+m.bw/2,(o.l+o.r)/2,o.r-m.bw/2,preferred.x])add(x,y)
+ }
+ // Include the screen edges, plus a guaranteed open place beyond the group.
+ for(const x of [view.l+m.bw/2,view.r-m.bw/2,preferred.x])for(const y of [view.t+m.bh/2,view.b-m.bh/2,preferred.y])add(x,y)
+ if(occupied.length){
+  add(Math.max(...occupied.map(o=>o.r))+gap+m.bw/2,preferred.y)
+  add(preferred.x,Math.max(...occupied.map(o=>o.b))+gap+m.bh/2)
+ }
+ let best=null,bestScore=Infinity
+ for(const p of options){
+  const b=boxAt(m,p.x,p.y)
+  if(occupied.some(o=>overlaps(b,o,gap)))continue
+  const outside=Math.max(0,view.l-b.l)+Math.max(0,b.r-view.r)+Math.max(0,view.t-b.t)+Math.max(0,b.b-view.b)
+  const score=Math.hypot(p.x-preferred.x,p.y-preferred.y)+outside*3
+  if(score<bestScore){bestScore=score;best={p,b}}
+ }
+ if(!best)best={p:preferred,b:boxAt(m,preferred.x,preferred.y)}
+ card.note.x=best.p.x-m.w/2;card.note.y=best.p.y-m.h/2
+ position(card,card.note)
+ return best.b
+}
+function placeNewCards(items,spot){
+ const cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+ const added=new Set(items),occupied=cards.filter(c=>!added.has(c.note)).map(cardBounds)
+ const placed=[]
+ for(const c of cards.filter(c=>added.has(c.note))){
+  const bounds=placeCard(c,occupied,spot);occupied.push(bounds);placed.push(bounds)
+ }
+ // Only pan if the new card's center is outside the useful screen area;
+ // ordinary additions and precise drops should not jump the whole board.
+ if(placed.length){
+  const b=placed[0],v=viewportBox(),cx=(b.l+b.r)/2,cy=(b.t+b.b)/2
+  const x=X+(cx<v.l?v.l-cx:cx>v.r?v.r-cx:0)*z
+  const y=Y+(cy<v.t?v.t-cy:cy>v.b?v.b-cy:0)*z
+  if(x!==X||y!==Y)animateView(x,y,z)
+ }
+}
 function storeCapture(items,spot){
- items.forEach((n,i)=>{
-  notes.push({...n,x:spot.x-(n.type==='photo'?145:130)+i*23,y:spot.y-30+i*26,r:0})
- })
+ const added=items.map((n,i)=>({...n,size:defaultCardSize(n.type),x:spot.x-130,y:spot.y-30,r:tilt(notes.length+i,n.type)}))
+ notes.push(...added)
  render()
+ placeNewCards(added,spot)
  persist(items.some(n=>n.remote)?'外部画像のURLで保存':'✓ 保存済み')
 }
 async function importCapture(content,spot){
@@ -310,22 +411,24 @@ async function importCapture(content,spot){
    statusText.textContent='取り込み中…'
    for(const file of content.files){
     const extra=await fileAsData(file)
-    if(!await canDisplayImage(extra))throw Error('この画像形式を表示できません')
-    result.push({type:'photo',text:'',extra})
+    const decoded=await canDisplayImage(extra)
+    if(!decoded)throw Error('この画像形式を表示できません')
+    result.push({type:'photo',text:'',extra,aspect:decoded.aspect})
    }
   }else{
    const n=captureCandidate(content)
    if(!n)return false
    if(n.type==='photo'){
     statusText.textContent='取り込み中…'
-    const {extra,remote}=await getCapturedImage(n.url)
-    result.push({type:'photo',text:n.text,extra,remote})
+    const {extra,remote,aspect}=await getCapturedImage(n.url)
+    result.push({type:'photo',text:n.text,extra,remote,aspect})
    }else if(content.probeImage&&n.type==='link'&&!content.html&&content.uri&&!n.extra){
     // Some browsers expose dragged images as extensionless URI-list URLs.
     statusText.textContent='取り込み中…'
-    if(await canDisplayImage(n.text)){
-     try{const {extra,remote}=await getCapturedImage(n.text);result.push({type:'photo',text:'',extra,remote})}
-     catch{result.push({type:'photo',text:'',extra:n.text,remote:true})}
+    const decoded=await canDisplayImage(n.text)
+    if(decoded){
+     try{const {extra,remote,aspect}=await getCapturedImage(n.text);result.push({type:'photo',text:'',extra,remote,aspect})}
+     catch{result.push({type:'photo',text:'',extra:n.text,remote:true,aspect:decoded.aspect})}
     }else result.push(n)
    }else result.push(n)
   }
@@ -408,27 +511,42 @@ editor.querySelector('form').onsubmit=e=>{
   try{if(!/^https?:$/.test(new URL(text).protocol))throw Error()}
   catch{area.setCustomValidity('http または https のURLを入力してください');return area.reportValidity()}
  }
- if(!notes.includes(current)){
-  current.x=(main.clientWidth/2-X)/z-(editType==='photo'?145:130)
-  current.y=(main.clientHeight*.4-Y)/z-90
+ const isNew=!notes.includes(current),spot=isNew?swatchSpot():null
+ if(isNew){
+  current.x=spot.x-130;current.y=spot.y-30;current.r=tilt(notes.length,editType)
   notes.push(current)
  }
+ const previousSize=noteSize(current),nextSize=isNew||sizeEdited?Number(cardSize.value)/100:previousSize
+ if(!isNew&&Number.isFinite(nextSize)&&Math.abs(previousSize-nextSize)>.001){
+  remember({layout:[snapshotNote(current)]})
+ }
  current.type=editType
+ current.size=Math.max(MIN_CARD_SIZE,Math.min(MAX_CARD_SIZE,Number.isFinite(nextSize)&&nextSize>0?nextSize:previousSize))
  current.text=text
+ const oldPicture=current.extra
  current.extra=editType==='photo'?picture:editType==='memo'?'':detail.value.trim()
+ if(editType==='photo'){
+  if(preview.naturalWidth&&preview.naturalHeight)current.aspect=preview.naturalWidth/preview.naturalHeight
+  else if(oldPicture!==picture)delete current.aspect
+ }
  if(editType==='memo'&&draftCitation.trim())current.quoteSource=draftCitation.trim()
  else if(editType==='quote')delete current.quoteSource
  editor.close()
  render()
+ if(isNew)placeNewCards([current],spot)
  persist()
+}
+function snapshotNote(note){return {note,x:note.x,y:note.y,r:note.r,size:note.size}}
+function remember(entry){
+ deleted.push(entry)
+ if(deleted.length>30)deleted.shift()
+ undo.disabled=false
 }
 function forgetNote(note){
  const index=notes.indexOf(note)
  if(index<0)return false
  notes.splice(index,1)
- deleted.push({note,index})
- if(deleted.length>30)deleted.shift()
- undo.disabled=false
+ remember({note,index})
  persist()
  return true
 }
@@ -441,7 +559,15 @@ undo.onclick=()=>{
  stopBoardGlide()
  const entry=deleted.pop()
  if(!entry)return
- notes.splice(Math.min(entry.index,notes.length),0,entry.note)
+ if(entry.layout){
+  for(const state of entry.layout){
+   if(!notes.includes(state.note))continue
+   state.note.x=state.x;state.note.y=state.y
+   if(state.r===undefined)delete state.note.r;else state.note.r=state.r
+   if(state.size===undefined)delete state.note.size;else state.note.size=state.size
+  }
+  if(entry.view){X=entry.view.x;Y=entry.view.y;z=entry.view.z;transform()}
+ }else notes.splice(Math.min(entry.index,notes.length),0,entry.note)
  render()
  persist()
 }
@@ -497,16 +623,77 @@ function buttonZoom(f){
 }
 plus.onclick=()=>buttonZoom(1.25)
 minus.onclick=()=>buttonZoom(.8)
-scale.onclick=()=>{
+function fitBoard(){
  if(!notes.length){animateView(0,0,1);return}
- const els=[...board.querySelectorAll('article:not(.is-deleting)')]
- const l=Math.min(...notes.map(n=>n.x)),t=Math.min(...notes.map(n=>n.y))
- const w=Math.max(...els.map(e=>e.note.x+e.offsetWidth))-l
- const h=Math.max(...els.map(e=>e.note.y+e.offsetHeight))-t
- const H=main.clientHeight-(innerWidth<=760?150:100)
- const next=Math.min(1.2,(main.clientWidth-42)/w,Math.max(60,H-32)/h)
+ const boxes=[...board.querySelectorAll('article:not(.is-deleting)')].map(cardBounds)
+ if(!boxes.length)return
+ const l=Math.min(...boxes.map(b=>b.l)),t=Math.min(...boxes.map(b=>b.t))
+ const w=Math.max(...boxes.map(b=>b.r))-l,h=Math.max(...boxes.map(b=>b.b))-t
+ const H=Math.max(80,main.clientHeight-(innerWidth<=760?150:100))
+ const next=Math.min(1.2,Math.max(40,main.clientWidth-42)/Math.max(1,w),Math.max(60,H-32)/Math.max(1,h))
  animateView((main.clientWidth-w*next)/2-l*next,(H-h*next)/2-t*next,next)
 }
+scale.onclick=fitBoard
+function composeCards(cards){
+ const gap=20
+ // Big visual anchors first, smaller cards then fill available spaces.
+ const entries=cards.map((card,i)=>{
+  const r=tilt(i,card.note.type),m=cardMetrics(card,r)
+  return {card,r,m,order:i,area:m.bw*m.bh}
+ }).sort((a,b)=>(b.area*(b.card.note.type==='photo'?1.18:1))-(a.area*(a.card.note.type==='photo'?1.18:1))||a.order-b.order)
+ const aspect=Math.max(.62,Math.min(1.75,main.clientWidth/Math.max(100,main.clientHeight-120)))
+ const area=entries.reduce((sum,e)=>sum+(e.m.bw+gap)*(e.m.bh+gap),0)
+ const width=Math.max(...entries.map(e=>e.m.bw),Math.sqrt(area*aspect)*1.02)
+ const placed=[]
+ let bottom=0,right=0
+ for(const entry of entries){
+  const {m}=entry
+  let best=null,score=Infinity
+  const options=[[0,0],[0,bottom+gap]]
+  const edges=placed.length>42?placed.slice(-42):placed
+  for(const o of edges){
+   for(const y of [o.t,o.b-m.bh,(o.t+o.b-m.bh)/2])options.push([o.r+gap,y])
+   for(const x of [o.l,o.r-m.bw,(o.l+o.r-m.bw)/2,0])options.push([x,o.b+gap])
+   options.push([o.l-gap-m.bw,o.t],[o.l,o.t-gap-m.bh])
+  }
+  // Intersections of independent free edges help fill genuine holes.
+  if(edges.length<=24){
+   for(const x of [0,...edges.map(o=>o.r+gap)])for(const y of [0,...edges.map(o=>o.b+gap)])options.push([x,y])
+  }
+  for(const [x,y] of options){
+   if(x<-.001||y<-.001||x+m.bw>width+.001)continue
+   const box={l:Math.max(0,x),t:Math.max(0,y),r:x+m.bw,b:y+m.bh}
+   if(placed.some(o=>overlaps(box,o,gap-.001)))continue
+   const newBottom=Math.max(bottom,box.b),newRight=Math.max(right,box.r)
+   const enclosure=newBottom*newRight
+   const rank=enclosure+(newBottom-bottom)*width*.35+y*width*.12+x*4
+   if(rank<score){score=rank;best=box}
+  }
+  if(!best)best={l:0,t:bottom+gap,r:m.bw,b:bottom+gap+m.bh}
+  placed.push(best);bottom=Math.max(bottom,best.b);right=Math.max(right,best.r)
+  const n=entry.card.note
+  n.r=entry.r;n.x=(best.l+best.r)/2-m.w/2;n.y=(best.t+best.b)/2-m.h/2
+ }
+ // Keep the center of the collection where it was, before fitting the view.
+ return placed
+}
+function arrangeBoard(){
+ if(notes.length<2||gesture||editor.open||captureDialog.open||guide.open)return
+ stopBoardGlide()
+ const cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+ if(cards.length<2)return
+ const before=cards.map(cardBounds)
+ const center={x:(Math.min(...before.map(b=>b.l))+Math.max(...before.map(b=>b.r)))/2,y:(Math.min(...before.map(b=>b.t))+Math.max(...before.map(b=>b.b)))/2}
+ remember({layout:notes.map(snapshotNote),view:{x:X,y:Y,z}})
+ const placed=composeCards(cards)
+ const cx=(Math.min(...placed.map(b=>b.l))+Math.max(...placed.map(b=>b.r)))/2
+ const cy=(Math.min(...placed.map(b=>b.t))+Math.max(...placed.map(b=>b.b)))/2
+ for(const n of notes){n.x+=center.x-cx;n.y+=center.y-cy}
+ render()
+ persist()
+ fitBoard()
+}
+arrange.onclick=arrangeBoard
 // A tap edits; a quick left swipe peels the paper off; a hold picks it up.
 // All gesture thresholds are in screen pixels, independent of board zoom.
 const points=new Map()
@@ -707,7 +894,7 @@ function restorePaper(card,animate=true){
  aimPaper(p,restingPaper(card),'land')
 }
 function swipeThreshold(card){
- return clamp(card.offsetWidth*z*.34,42,96)
+ return clamp(card.offsetWidth*z*noteSize(card.note)*.34,42,96)
 }
 function makeTrack(g){
  const card=g.card,track=document.createElement('div'),paper=paperFor(card)
@@ -720,8 +907,8 @@ function makeTrack(g){
  track.style.width=card.offsetWidth+'px'
  track.style.height=card.offsetHeight+'px'
  track.style.transform=noteTransform(card.note)
- track.style.setProperty('--track-icon',clamp(25/z,23,66)+'px')
- track.style.setProperty('--track-inset',clamp(12/z,12,31)+'px')
+ track.style.setProperty('--track-icon',clamp(25/(z*noteSize(card.note)),16,80)+'px')
+ track.style.setProperty('--track-inset',clamp(12/(z*noteSize(card.note)),8,38)+'px')
  board.insertBefore(track,card)
  card.classList.remove('is-pressed')
  card.classList.add('is-swiping')
@@ -767,7 +954,7 @@ function settleSwipe(g,commit=false){
  const p=paperFor(card),n=card.note
  const remove=commit&&forgetNote(n)
  const target=remove?{
-  x:n.x-(g.displayDistance+clamp(card.offsetWidth*z*.25,46,100))/z,
+  x:n.x-(g.displayDistance+clamp(card.offsetWidth*z*noteSize(n)*.25,46,100))/z,
   y:n.y-14/z,r:(n.r||0)-7,a:0,s:.98
  }:restingPaper(card)
  card.classList.remove('is-swiping','is-pressed')
@@ -829,9 +1016,39 @@ function clearCardGesture(g){
  if(g.changed)persist()
 }
 function startPinch(){
+ if(gesture?.mode==='hold'&&gesture.card){startCardPinch(gesture);return}
  clearCardGesture(gesture)
  const [x,y,d]=pair()
  gesture={mode:'pinch',changed:false,pinch:{x,y,d,active:false}}
+}
+function startCardPinch(previous){
+ clearHold()
+ const card=previous.card,n=card.note,paper=paperFor(card)
+ const [x,y,d]=pair(),snapshot=snapshotNote(n)
+ // Keep the visible position, rather than jumping to the spring destination.
+ clearSettle(card)
+ card.classList.add('is-lifted')
+ paper.owner=null
+ n.x=paper.x;n.y=paper.y
+ if(previous.changed)persist()
+ gesture={mode:'card-pinch',card,changed:false,snapshot,pinch:{x,y,d,active:false}}
+}
+function updateCardPinch(g){
+ const p=g.pinch,[a,b,r]=pair()
+ if(!p.active&&Math.hypot(a-p.x,b-p.y)<2.5&&Math.abs(r-p.d)<3)return
+ p.active=true
+ const card=g.card,n=card.note,paper=paperFor(card)
+ const old=noteSize(n),next=Math.max(MIN_CARD_SIZE,Math.min(MAX_CARD_SIZE,old*r/p.d)),ratio=next/old
+ const w=card.offsetWidth,h=card.offsetHeight
+ // The same contact midpoint remains the anchor on the piece of paper.
+ const ox=(p.x-X)/z,oy=(p.y-Y)/z,nx=(a-X)/z,ny=(b-Y)/z
+ n.x=nx+(n.x+w/2-ox)*ratio-w/2
+ n.y=ny+(n.y+h/2-oy)*ratio-h/2
+ n.size=next
+ paper.x=n.x;paper.y=n.y
+ drawPaper(paper)
+ p.x=a;p.y=b;p.d=r
+ g.changed=true
 }
 function updatePinch(g){
  const [a,b,r]=pair()
@@ -879,7 +1096,7 @@ main.onpointermove=e=>{
  const g=gesture
  if(points.size===2){
   points.set(e.pointerId,p)
-  updatePinch(g)
+  if(g.mode==='card-pinch')updateCardPinch(g);else updatePinch(g)
   return
  }
  points.set(e.pointerId,p)
@@ -927,12 +1144,21 @@ function movePan(g,p,prev){
 function endPointer(e,cancelled){
  if(!points.has(e.pointerId))return
  const g=gesture,last=points.get(e.pointerId)
- if(g?.mode==='pinch'&&!cancelled&&points.size===2){
-  points.set(e.pointerId,point(e));updatePinch(g)
+ if((g?.mode==='pinch'||g?.mode==='card-pinch')&&!cancelled&&points.size===2){
+  points.set(e.pointerId,point(e));if(g.mode==='card-pinch')updateCardPinch(g);else updatePinch(g)
  }
  points.delete(e.pointerId)
  clearHold()
  if(!g)return
+ if(g.mode==='card-pinch'){
+  if(g.changed){remember({layout:[g.snapshot]});persist()}
+  if(points.size){
+   const start=[...points.values()][0]
+   gesture={mode:'hold',card:g.card,start,holdOrigin:start,changed:false,pressedAt:-Infinity}
+   recordMotion(gesture,start,e.timeStamp)
+  }else{finishHeld(g);gesture=null}
+  return
+ }
  if(g.mode==='pinch'){
   if(g.changed)persist()
   if(points.size){

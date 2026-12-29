@@ -128,3 +128,10 @@ main.accepting-drop{outline:2px solid #f1e3c0;outline-offset:-3px}
 
 #switchTextType{margin-left:auto;margin-right:5px;padding:0 9px;font-size:13px;color:#655443}
 .quote em a{color:inherit;text-decoration-thickness:1px;text-underline-offset:2px;padding:5px 0;display:inline-block}
+
+.zoom-divider{display:block;width:1px;height:23px;background:#c9c0b2;margin:0 3px}
+#arrange svg{width:19px;height:19px}
+.size-row{gap:10px;margin:5px 0 12px;font-size:13px}
+.size-row label{white-space:nowrap;color:#625f53}
+#cardSize{flex:1;min-width:0;width:auto;padding:0;border:0;accent-color:#78614b;margin:0}
+#sizeValue{min-width:41px;text-align:right;font-variant-numeric:tabular-nums;color:#625f53}
