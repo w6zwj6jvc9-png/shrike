@@ -275,3 +275,18 @@ article>.archive-mesh{display:block;position:absolute;z-index:4;pointer-events:n
 #cloudDialog #cloudStatus{font-size:13px;min-height:20px;color:#55422f}
 #cloudDialog details{border-top:1px solid #c4b6a3;padding-top:13px;margin-top:15px;font-size:13px}
 #cloudDialog [hidden]{display:none}
+
+/* Hayanie: the board stores bundles as a local arrangement, not new copies. */
+article.bundle-hidden{visibility:hidden!important;pointer-events:none!important}
+article.bundle-folded{--paper-shadow:3px 3px 0 -1px #c7baa2,5px 6px 0 -1px #847762,calc(5px + var(--bundle-depth)*1px) calc(8px + var(--bundle-depth)*1px) 0 -1px #c2b39b,6px 10px 9px #201a1555}
+article>.bundle-toggle{position:absolute;z-index:8;right:5px;top:5px;min-width:28px;height:26px;padding:0 7px;border-radius:4px;background:#2f2b23e8;color:#f2e9d8;border:1px solid #e6d9bf70;font:600 12px/1 system-ui;box-shadow:0 1px 2px #17141130;touch-action:manipulation}
+article>.bundle-toggle.bundle-open{background:#736656;color:#fff7e6}
+article>.spike-mark{position:absolute;z-index:7;top:5px;left:calc(50% - 8px);width:26px;height:5px;transform:rotate(-48deg);transform-origin:25% 50%;border-radius:5px 90% 90% 5px;background:linear-gradient(180deg,#c2ae8a 0%,#776346 27%,#372e22 62%,#544431 100%);box-shadow:1px 2px 2px #1f190f60;pointer-events:none}
+article.is-spiked:before{background:#382e21}
+article.link>.spike-mark{left:17px;top:16px}
+article.quote>.spike-mark{top:2px}
+article.spike-armed{outline:2px solid #b4a080;outline-offset:3px}
+.swipe-track.swipe-protected,.swipe-track.swipe-protected.is-armed{background:#625749}
+
+article.bundle-target{outline:1.5px solid #dfcc9e;outline-offset:4px}
+article>.bundle-toggle::before{content:'';position:absolute;inset:-7px}

@@ -42,6 +42,113 @@ const samples=[
 ].map(([type,x,y,r,text,extra],i)=>({type,x,y,r,text,extra,pin:['#bc5036','#426654','#b67927','#44636a','#bf5237','#53715d'][i],color:i===5?'peach':''}))
 let notes=[],deleted=[],db,X=0,Y=0,z=1,boardReady=false,cloudSync=null
 const syncDialog=document.querySelector('#cloudDialog')
+const tidy=document.querySelector('#tidy'),bundlesEnabled=!!tidy
+let bundles=[]
+const copyBundles=()=>bundles.map(g=>({ids:[...g.ids],open:!!g.open}))
+function ensureBundleIds(){
+ if(!bundlesEnabled)return
+ for(const n of notes)if(!n.id)n.id='n_'+crypto.randomUUID().replace(/-/g,'')
+}
+function cleanBundles(){
+ const ids=new Set(notes.map(n=>n.id)),seen=new Set()
+ bundles=bundles.filter(g=>Array.isArray(g.ids)).map(g=>{
+  const members=g.ids.filter(id=>ids.has(id)&&!seen.has(id)&&(seen.add(id),true))
+  return {ids:members,open:!!g.open}
+ }).filter(g=>g.ids.length>1)
+}
+function bundleFor(n){return bundlesEnabled?bundles.find(g=>g.ids.includes(n.id)):null}
+function bundleNotes(g){return g.ids.map(id=>notes.find(n=>n.id===id)).filter(Boolean)}
+function topOf(g){return notes.find(n=>n.id===g.ids.at(-1))}
+function folded(n){const g=bundleFor(n);return g&&!g.open?g:null}
+function visibleCards(){return [...board.querySelectorAll('article:not(.is-deleting)')].filter(c=>!c.classList.contains('bundle-hidden'))}
+function groupState(){return {layout:notes.map(snapshotNote),bundles:copyBundles()}}
+function toggleBundle(g){
+ if(!g||!bundles.includes(g))return
+ remember(groupState())
+ const head=topOf(g),cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+ if(!g.open){
+  // Open beside the head in rows, with every card fully accessible.
+  const entries=bundleNotes(g).reverse().map(n=>({n,c:cards.find(c=>c.note===n)})).filter(e=>e.c)
+  const width=Math.max(280,Math.min(1100,main.clientWidth/z-42)),origin=head.x
+  let x=origin,y=head.y,rowHeight=0
+  for(const {n,c} of entries){
+   const m=cardMetrics(c),w=m.bw+22,h=m.bh+20
+   if(x>origin&&x-origin+w>width){x=origin;y+=rowHeight+12;rowHeight=0}
+   if(n!==head){n.x=x+(m.bw-m.w)/2;n.y=y+(m.bh-m.h)/2}
+   x+=w;rowHeight=Math.max(rowHeight,h)
+  }
+  g.open=true
+ }else g.open=false
+ render();persist()
+}
+function detachFrom(n,prune=true){
+ const g=bundleFor(n)
+ if(!g)return
+ g.ids=g.ids.filter(id=>id!==n.id);if(prune)cleanBundles()
+}
+function spikeNotes(n){
+ const g=folded(n)
+ const targets=g?bundleNotes(g):[n],value=!targets.every(v=>v.spiked===true)
+ remember({pins:targets.map(note=>({note,spiked:note.spiked===true}))})
+ for(const target of targets)target.spiked=value
+ render();persist()
+}
+function hasSpike(n){return n.spiked===true||!!(folded(n)&&bundleNotes(folded(n)).some(v=>v.spiked===true))}
+function bundleTarget(g){
+ if(!bundlesEnabled||!g.changed||Math.hypot(g.card.note.x-(g.bundleBefore?.layout.find(v=>v.note===g.card.note)?.x??g.card.note.x),g.card.note.y-(g.bundleBefore?.layout.find(v=>v.note===g.card.note)?.y??g.card.note.y))*z<16)return null
+ const n=g.card.note,source=bundleFor(n)
+ const moved=cardBounds(g.card),cx=(moved.l+moved.r)/2,cy=(moved.t+moved.b)/2
+ let best=null,score=.67
+ for(const c of visibleCards()){
+  if(c===g.card||source&&source.ids.includes(c.note.id))continue
+  const b=cardBounds(c),w=Math.max(0,Math.min(moved.r,b.r)-Math.max(moved.l,b.l)),h=Math.max(0,Math.min(moved.b,b.b)-Math.max(moved.t,b.t))
+  const overlap=w*h/Math.max(1,Math.min((moved.r-moved.l)*(moved.b-moved.t),(b.r-b.l)*(b.b-b.t)))
+  if(cx<b.l||cx>b.r||cy<b.t||cy>b.b||overlap<score)continue
+  best=c;score=overlap
+ }
+ return best
+}
+function indicateBundle(g){
+ const target=bundleTarget(g)
+ if(g.bundleTarget!==target){g.bundleTarget?.classList.remove('bundle-target');target?.classList.add('bundle-target');g.bundleTarget=target}
+}
+function bundleDrop(g){
+ if(!bundlesEnabled||!g.changed)return false
+ const n=g.card.note,source=bundleFor(n),whole=source&&!source.open,best=bundleTarget(g)
+ if(!best&&(!source||whole))return false
+ remember(g.bundleBefore||groupState())
+ if(!best){detachFrom(n);render();return true}
+ const target=bundleFor(best.note)
+ const moving=whole?[...source.ids]:[n.id],base=target?[...target.ids]:[best.note.id]
+ if(source){if(whole)bundles=bundles.filter(v=>v!==source);else detachFrom(n,false)}
+ if(target)bundles=bundles.filter(v=>v!==target)
+ bundles.push({ids:[...base,...moving],open:false})
+ // The released piece becomes the visible top; retain every member's data.
+ cleanBundles();render()
+ return true
+}
+if(tidy){
+ tidy.innerHTML=icon('M4 19h16 M7 16l9-12 3 2-9 12 M6 12l7 5 M4 18l3-5')
+ tidy.onclick=async()=>{
+  if(gesture||!boardReady||tidy.disabled)return
+  if(cloudSync?.state.enabled){
+   try{
+    tidy.disabled=true
+    const health=await cloudSync.send(cloudSync.state.config,'/health')
+    if(!health.spikeProtection){statusText.textContent='クラウドを更新してから片付けてください';return}
+    await cloudSync.run()
+    if(cloudSync.inFlight||cloudSync.pendingCount||cloudSync.lastError){statusText.textContent='同期完了後に片付けてください';return}
+   }catch{statusText.textContent='同期を確認できません。片付けは保留しました';return}
+   finally{tidy.disabled=!notes.some(n=>!n.spiked)}
+   if(gesture)return
+  }
+  const removable=notes.filter(n=>!n.spiked)
+  if(!removable.length)return
+  if(!confirm('刺していない '+removable.length+' 枚を片付けますか？（取り消せます）'+(cloudSync?.state.config?'\n削除は同期先にも反映されます。':'')))return
+  remember({bulk:notes.slice(),bundles:copyBundles()})
+  notes=notes.filter(n=>n.spiked);cleanBundles();render();persist()
+ }
+}
 const request=indexedDB.open('shrike:'+new URL('.',location.href).pathname,1)
 request.onupgradeneeded=()=>request.result.createObjectStore('boards')
 function failed(){statusText.textContent='保存できません'}
@@ -52,6 +159,7 @@ request.onsuccess=()=>{
  read.onerror=failed
  read.onsuccess=()=>{
   notes=read.result?.notes??samples
+  bundles=Array.isArray(read.result?.bundles)?read.result.bundles:[]
   const portrait=main.clientHeight>main.clientWidth*1.13
   if(!read.result&&portrait){
    notes.forEach((n,i)=>{
@@ -86,7 +194,7 @@ function persist(message="✓ 保存済み"){
  cloudSync?.localPersist()
  statusText.textContent='保存中…'
  const tx=db.transaction('boards','readwrite')
- const state={notes,X,Y,z,w:main.clientWidth,h:main.clientHeight}
+ const state={notes,X,Y,z,w:main.clientWidth,h:main.clientHeight,bundles:copyBundles()}
  if(cloudSync?.started)state.cloud=cloudSync.state
  tx.objectStore('boards').put(state,1)
  return new Promise(resolve=>{
@@ -102,6 +210,7 @@ function noteTransform(n,dx=0,dy=0,dr=0,s=1){
 }
 function position(el,n){el.style.transform=noteTransform(n)}
 function render(){
+ ensureBundleIds();cleanBundles()
  for(const el of [...board.children])if(el.note)clearSettle(el)
  board.replaceChildren()
  notes.forEach(n=>{
@@ -163,10 +272,29 @@ function render(){
     }
    }else add('div',n.text).className='memo-body'
   }
+  const group=bundleFor(n),head=group&&topOf(group)===n
+  if(group&&!group.open&&!head)el.classList.add('bundle-hidden')
+  if(group&&head){
+   if(!group.open){
+    el.classList.add('bundle-folded')
+    el.style.setProperty('--bundle-depth',String(Math.min(4,group.ids.length-1)))
+   }
+   const btn=add('button',String(group.ids.length))
+   btn.type='button';btn.className='bundle-toggle'+(group.open?' bundle-open':'')
+   btn.title=group.open?'束を閉じる':'束を広げる'
+   btn.setAttribute('aria-label',btn.title+' '+group.ids.length+'枚')
+   btn.onclick=e=>{e.stopPropagation();toggleBundle(bundleFor(n))}
+  }
+  if(hasSpike(n)){
+   el.classList.add('is-spiked')
+   const spike=add('span');spike.className='spike-mark'
+   spike.setAttribute('aria-label','刺して保存')
+  }
   board.append(el)
  })
  undo.disabled=!deleted.length
- arrange.disabled=notes.length<2
+ arrange.disabled=visibleCards().length<2
+ if(tidy)tidy.disabled=!notes.some(n=>!n.spiked)
 }
 let current,picture,reading,editType,draftCitation,sizeEdited
 editor.onclose=()=>{reading=null;save.disabled=false}
@@ -195,7 +323,7 @@ function edit(n,value='',image=''){
  picture=file.hidden?'':n.extra||image
  preview.src=picture
  file.required=!file.hidden&&!picture
- removeNote.hidden=!notes.includes(n)
+ removeNote.hidden=!notes.includes(n)||n.spiked===true
  editor.showModal()
  if(file.hidden)area.focus()
 }
@@ -410,7 +538,7 @@ function placeCard(card,occupied,spot){
  return best.b
 }
 function placeNewCards(items,spot){
- const cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+ const cards=visibleCards()
  const added=new Set(items),occupied=cards.filter(c=>!added.has(c.note)).map(cardBounds)
  const placed=[]
  for(const c of cards.filter(c=>added.has(c.note))){
@@ -577,9 +705,11 @@ function remember(entry){
 }
 function forgetNote(note){
  const index=notes.indexOf(note)
- if(index<0)return false
+ if(index<0||note.spiked===true||folded(note))return false
+ const previous=copyBundles()
  notes.splice(index,1)
- remember({note,index})
+ cleanBundles()
+ remember({note,index,bundles:previous})
  persist()
  return true
 }
@@ -592,7 +722,11 @@ undo.onclick=()=>{
  stopBoardGlide()
  const entry=deleted.pop()
  if(!entry)return
- if(entry.layout){
+ if(entry.bundles)bundles=entry.bundles
+ if(entry.bulk){
+  const byId=new Map(notes.map(n=>[n.id,n]));notes=[...entry.bulk.map(n=>byId.get(n.id)||n),...notes.filter(n=>!entry.bulk.some(v=>v.id===n.id))]
+ }else if(entry.pins){for(const p of entry.pins)if(notes.includes(p.note))p.note.spiked=p.spiked}
+ else if(entry.layout){
   for(const state of entry.layout){
    if(!notes.includes(state.note))continue
    state.note.x=state.x;state.note.y=state.y
@@ -658,7 +792,7 @@ plus.onclick=()=>buttonZoom(1.25)
 minus.onclick=()=>buttonZoom(.8)
 function fitBoard(){
  if(!notes.length){animateView(0,0,1);return}
- const boxes=[...board.querySelectorAll('article:not(.is-deleting)')].map(cardBounds)
+ const boxes=visibleCards().map(cardBounds)
  if(!boxes.length)return
  const l=Math.min(...boxes.map(b=>b.l)),t=Math.min(...boxes.map(b=>b.t))
  const w=Math.max(...boxes.map(b=>b.r))-l,h=Math.max(...boxes.map(b=>b.b))-t
@@ -740,7 +874,7 @@ function composeCards(cards){
 function arrangeBoard(){
  if(notes.length<2||gesture||editor.open||captureDialog.open||guide.open)return
  stopBoardGlide()
- const cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+ const cards=visibleCards()
  if(cards.length<2)return
  const before=cards.map(cardBounds)
  const center={x:(Math.min(...before.map(b=>b.l))+Math.max(...before.map(b=>b.r)))/2,y:(Math.min(...before.map(b=>b.t))+Math.max(...before.map(b=>b.b)))/2}
@@ -800,7 +934,12 @@ const materials={
  quote:{meshFlex:.96,meshMass:.11,mass:.44,hardness:.53,press:.962,lift:1.029,drift:3,sway:4.3,flex:6.8,swipeAngle:6.4,swipeFlex:6.8,swipeScale:.976,exitAngle:13,exitRise:27,exitFlex:7.5,exitScale:.955},
  link:{meshFlex:.12,meshMass:.61,mass:.77,hardness:1.8,press:.993,lift:1.023,drift:5,sway:2.5,flex:0,swipeAngle:5.4,swipeFlex:0,swipeScale:1,exitAngle:10,exitRise:13,exitFlex:0,exitScale:.99}
 }
-function materialFor(note){return materials[note.type]||materials.memo}
+function materialFor(note){
+ const base=materials[note.type]||materials.memo,g=folded(note)
+ if(!g)return base
+ const mass=bundleNotes(g).reduce((a,n)=>a+(materials[n.type]||materials.memo).mass,0),k=Math.min(4,g.ids.length)
+ return {...base,mass,hardness:base.hardness+k*.55,meshFlex:0,meshMass:.98,flex:0,sway:base.sway/(1+k*.4),lift:1.012,press:.997,swipeFlex:0}
+}
 const springProfiles={
  press:{k:1900,d:80},
  held:{k:1260,d:64}, // light paper under the finger
@@ -969,7 +1108,7 @@ function drawFlex(p){
  card.style.setProperty('--lift-shadow-y',(3+lift*.49).toFixed(2)+'px')
  card.style.setProperty('--lift-shadow-blur',(3+lift*.19).toFixed(2)+'px')
  card.style.setProperty('--lift-shadow-alpha',String(Math.min(.30,lift*.013)))
- if(mesh&&!reducedMotion()&&card.note.type!=='photo'){
+ if(mesh&&!reducedMotion()&&card.note.type!=='photo'&&!folded(card.note)&&!card.note.spiked){
   const bend=Math.hypot(p.mx||0,p.my||0)
   if(held||bend*m.meshFlex>.012||lift>.6){
    if(p.flexLayer)clearFlex(p)
@@ -977,7 +1116,7 @@ function drawFlex(p){
    if(result==='drawn'||result==='busy')return
   }else{clearFlex(p);return}
  }
- drawLegacyFlex(p)
+ if(folded(card.note)||card.note.spiked)clearFlex(p);else drawLegacyFlex(p)
 }
 function drawPaper(p){
  const {card}=p,n=card.note,c=pivotCorrection(p)
@@ -1082,9 +1221,9 @@ function makeTrack(g){
  if(paper.job)motionEngine.remove(paper.job)
  paper.job=null;paper.done=null;zeroPaperVelocity(paper)
  g.swipeStartScale=paper.s
- track.className='swipe-track'
+ track.className='swipe-track'+(folded(card.note)||card.note.spiked?' swipe-protected':'')
  track.setAttribute('aria-hidden','true')
- track.innerHTML=icon('M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5')
+ track.innerHTML=icon(folded(card.note)?'M3 5h14v12H3z M8 2h13v12':card.note.spiked?'M6 10V7a6 6 0 0 1 12 0v3 M4 10h16v11H4z':'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5')
  track.style.width=card.offsetWidth+'px'
  track.style.height=card.offsetHeight+'px'
  track.style.transform=noteTransform(card.note)
@@ -1139,6 +1278,8 @@ function settleSwipe(g,commit=false){
  const {card,track}=g
  if(!card||!track)return
  const p=paperFor(card),n=card.note,m=materialFor(n)
+ if(commit&&folded(n)){clearSettle(card);track.remove();toggleBundle(folded(n));return}
+ if(commit&&bundleFor(n)&&!n.spiked){clearSettle(card);track.remove();forgetNote(n);render();return}
  const remove=commit&&forgetNote(n)
  const target=remove?{
   x:n.x-(g.displayDistance+clamp(card.offsetWidth*z*noteSize(n)*.25,46,100))/z,
@@ -1149,7 +1290,7 @@ function settleSwipe(g,commit=false){
  p.track=track;p.trackOpacity=Number(track.style.opacity)||0;p.owner=null
  const done=()=>{
   track.remove();p.track=null
-  if(remove){clearFlex(p);window.ArchiveMesh?.drop(card);card.remove()}
+  if(remove){clearFlex(p);window.ArchiveMesh?.drop(card);card.remove();if(tidy)tidy.disabled=!notes.some(n=>!n.spiked)}
   else card.classList.remove('is-settling')
  }
  aimPaper(p,target,remove?'peel':'return',{minX:remove?undefined:n.x-(g.threshold+18)/z,done})
@@ -1157,6 +1298,7 @@ function settleSwipe(g,commit=false){
 function lift(g){
  if(gesture!==g||g.mode!=='press'||points.size!==1)return
  g.mode='hold';g.holdOrigin=[...points.values()][0]
+ if(bundlesEnabled)g.bundleBefore=groupState()
  const p=paperFor(g.card)
  g.visualX=p.x;g.visualY=p.y
  p.owner=g
@@ -1183,6 +1325,7 @@ function paintHeld(g,dx,dy){
  aimPaper(p,{...restingPaper(g.card),s:m.lift},'held')
 }
 function finishHeld(g,animate=true){
+ g.bundleTarget?.classList.remove('bundle-target');g.bundleTarget=null
  const card=g.card,p=paperFor(card)
  card.classList.remove('is-lifted','is-pressed')
  p.owner=null
@@ -1200,10 +1343,14 @@ function moveHeld(g,p,prev){
   notes.splice(notes.indexOf(n),1);notes.push(n);board.append(g.card)
  }
  n.x+=dx/z;n.y+=dy/z
+ const group=folded(n)
+ if(group)for(const other of bundleNotes(group))if(other!==n){other.x+=dx/z;other.y+=dy/z}
  g.changed=true
  paintHeld(g,dx,dy)
+ if(bundlesEnabled)indicateBundle(g)
 }
 function tapCard(g){
+ if(folded(g.card.note)){toggleBundle(folded(g.card.note));return}
  restorePaper(g.card)
  if(g.link)g.link.click()
  else edit(g.card.note)
@@ -1211,7 +1358,8 @@ function tapCard(g){
 function clearCardGesture(g){
  if(!g)return
  clearHold()
- if(g.mode==='swipe')settleSwipe(g,false)
+ if(g.mode==='spike')finishSpike(g,false)
+ else if(g.mode==='swipe')settleSwipe(g,false)
  else if(g.mode==='hold')finishHeld(g)
  else if(g.card)restorePaper(g.card)
  if(g.changed)persist()
@@ -1223,6 +1371,7 @@ function startPinch(){
  gesture={mode:'pinch',changed:false,pinch:{x,y,d,active:false}}
 }
 function startCardPinch(previous){
+ previous.bundleTarget?.classList.remove('bundle-target')
  clearHold()
  const card=previous.card,n=card.note,paper=paperFor(card)
  const [x,y,d]=pair(),snapshot=snapshotNote(n)
@@ -1271,6 +1420,7 @@ main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
+ if(e.target.closest?.('.bundle-toggle'))return
  if(e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
  stopBoardGlide()
  const p=point(e)
@@ -1316,11 +1466,16 @@ main.onpointermove=e=>{
   clearHold()
   if(left){
    g.mode='swipe';makeTrack(g)
+  }else if(bundlesEnabled&&totalX>0&&totalX>=Math.abs(totalY)*1.25){
+   g.mode='spike';clearSettle(g.card);g.card.classList.add('is-swiping')
   }else{
    g.mode='pan';restorePaper(g.card)
   }
  }
- if(g.mode==='swipe'){
+ if(g.mode==='spike'){
+  if((g.distance||0)<(g.threshold||48)*.65&&Math.abs(totalY)>20&&Math.abs(totalY)>totalX*1.7){finishSpike(g,false);g.mode='pan';movePan(g,p,prev)}
+  else followSpike(g,p)
+ }else if(g.mode==='swipe'){
   // An early shallow peel redirected vertically becomes a board pan.
   // Once the deletion is intentionally armed this cannot change modes.
   if(!g.track.classList.contains('is-armed')&&g.maxDistance<g.threshold*.65&&
@@ -1332,6 +1487,20 @@ main.onpointermove=e=>{
  }else if(g.mode==='pan'){
   movePan(g,p,prev)
  }
+}
+function followSpike(g,p){
+ const dx=Math.max(0,p.x-g.start.x),threshold=Math.max(48,Math.min(82,g.card.offsetWidth*z*noteSize(g.card.note)*.30))
+ g.distance=dx;g.threshold=threshold
+ const mapped=Math.min(dx,threshold)+12*(1-Math.exp(-Math.max(0,dx-threshold)/12))
+ const paper=paperFor(g.card),n=g.card.note
+ paper.x=n.x+mapped/z;paper.y=n.y;paper.r=(n.r||0)+Math.min(1,mapped/threshold)*1.8;paper.a=1;paper.s=1;paper.b=0
+ drawPaper(paper)
+ g.card.classList.toggle('spike-armed',dx>=threshold)
+}
+function finishSpike(g,commit){
+ g.card.classList.remove('spike-armed','is-swiping')
+ if(commit)spikeNotes(g.card.note)
+ else restorePaper(g.card)
 }
 function movePan(g,p,prev){
  const dx=p.x-g.start.x,dy=p.y-g.start.y
@@ -1358,7 +1527,7 @@ function endPointer(e,cancelled){
   if(g.changed){remember({layout:[g.snapshot]});persist()}
   if(points.size){
    const start=[...points.values()][0]
-   gesture={mode:'hold',card:g.card,start,holdOrigin:start,changed:false,pressedAt:-Infinity}
+   gesture={mode:'hold',card:g.card,start,holdOrigin:start,changed:false,pressedAt:-Infinity,bundleBefore:bundlesEnabled?groupState():null}
    recordMotion(gesture,start,e.timeStamp)
   }else{finishHeld(g);gesture=null}
   return
@@ -1374,14 +1543,17 @@ function endPointer(e,cancelled){
  }
  gesture=null
  if(!cancelled)recordMotion(g,point(e),e.timeStamp)
- if(g.mode==='swipe'){
+ if(g.mode==='spike'){
+  if(!cancelled)followSpike(g,point(e))
+  finishSpike(g,!cancelled&&g.distance>=g.threshold)
+ }else if(g.mode==='swipe'){
   // Update the release position as browsers may coalesce the last move.
   if(!cancelled)followSwipe(g,point(e))
   settleSwipe(g,!cancelled&&(g.distance>=g.threshold||canFlick(g)))
  }else if(g.mode==='hold'){
   if(!cancelled)moveHeld(g,point(e),last)
   finishHeld(g)
-  if(g.changed)persist()
+  if(g.changed){if(!cancelled)bundleDrop(g);persist()}
   else if(!cancelled&&e.timeStamp-g.pressedAt<TAP_RELEASE_MS){
    // An ordinary, slightly slower tap can cross the quick lift threshold.
    // If the card has not been dragged, still open the editor.
@@ -1395,6 +1567,8 @@ function endPointer(e,cancelled){
     makeTrack(g)
     followSwipe(g,p)
     settleSwipe(g,g.distance>=g.threshold||canFlick(g))
+   }else if(bundlesEnabled&&dx>0&&dx>=Math.abs(dy)*1.25){
+    clearSettle(g.card);followSpike(g,p);finishSpike(g,g.distance>=g.threshold)
    }else{
     restorePaper(g.card);movePan(g,p,last)
     if(g.changed){persist();startBoardGlide(g)}
@@ -1447,7 +1621,7 @@ if(window.ShrikeCloud&&syncDialog){
    }
    render()
    if(place){
-    const cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+    const cards=visibleCards()
     const card=cards.find(c=>c.note===result)
     if(card)placeCard(card,cards.filter(c=>c!==card).map(cardBounds),swatchSpot())
    }

@@ -26,17 +26,17 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','tidy']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
-const document={querySelector:q=>({main,textarea:area,nav,'#boardTools':elements.boardTools,'#boardControls':elements.boardControls})[q],createElement:t=>new El(t)}
+const document={querySelector:q=>({main,textarea:area,nav,'#boardTools':elements.boardTools,'#boardControls':elements.boardControls,'#tidy':elements.tidy})[q],createElement:t=>new El(t)}
 main.append(elements.board)
-const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:reduced})},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
+const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:reduced})},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,crypto:require('node:crypto').webcrypto,confirm:()=>true,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
 vm.runInContext(js,context)
 const run=s=>vm.runInContext(s,context)
 const init=(zoom=1)=>{
   timers.clear();animations.length=0;elements.editor.close();reduced=false
-  run("stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+  run("stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));bundles=[];deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
@@ -50,7 +50,7 @@ function swipe(el,dist){down(el);move(el,200-dist,200);up(el,200-dist,200);finis
 init();let c=card(0);down(c);up(c,200,200);assert.equal(elements.editor.open,true);assert.equal(noteCount(),4);elements.editor.close();console.log('PASS tap opens editor')
 init();c=card(0);down(c);move(c,180,200);assert.ok(track());assert.equal(track().classList.contains('is-armed'),false);up(c,180,200);finishAnimations();assert.equal(noteCount(),4);assert.equal(track(),undefined);assert.equal(c.style.transform,run('noteTransform(notes[0])'));console.log('PASS short swipe returns, no deletion')
 init();c=card(0);down(c);move(c,95,200);assert.equal(track().classList.contains('is-armed'),true);move(c,185,200);assert.equal(track().classList.contains('is-armed'),false);up(c,185,200);finishAnimations();assert.equal(noteCount(),4);console.log('PASS reverse before release cancels armed swipe')
-init();c=card(0);down(c);move(c,255,200);up(c,255,200);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);assert.equal(run('X'),55);console.log('PASS right swipe over a note pans the board without edit or delete')
+init();c=card(0);down(c);move(c,255,200);up(c,255,200);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);assert.equal(run('X'),0);assert.equal(c.note.spiked!==true,true);console.log('PASS a short right swipe returns without edit or delete')
 init();const original=JSON.stringify(run('notes'));swipe(card(0),105);assert.equal(noteCount(),3);assert.equal(saved.notes.length,3);swipe(card(0),105);assert.equal(noteCount(),2);elements.undo.click();elements.undo.click();assert.equal(noteCount(),4);assert.equal(JSON.stringify(run('notes')),original);assert.equal(elements.undo.disabled,true);console.log('PASS two consecutive deletions and undo preserves order and content')
 init(.5);c=card(0);const ox=c.note.x,oy=c.note.y;down(c);advance(149);assert.equal(c.classList.contains('is-lifted'),false);advance(1);assert.equal(c.classList.contains('is-lifted'),true);move(c,150,245);up(c,150,245);assert.equal(c.note.x,ox-100);assert.equal(c.note.y,oy+90);assert.equal(noteCount(),4);assert.equal(c.classList.contains('is-lifted'),false);assert.equal(saved.notes.at(-1).x,ox-100);console.log('PASS long press picks up and moves at correct zoom')
 init();c=card(0);down(c);move(c,95,200);assert.ok(track().classList.contains('is-armed'));down(main,300,220,2);move(main,340,220,2);up(main,340,220,2);up(c,95,200);finishAnimations();assert.equal(noteCount(),4);assert.ok(run('z')>1);assert.equal(track(),undefined);console.log('PASS pinch cancels armed swipe and zooms')
@@ -348,7 +348,41 @@ console.log('PASS real gestures drive the new material interface without alterin
  await main.ondrop({dataTransfer:{types:['Files'],files:[{type:'image/png',size:200}],getData:()=>''},clientX:200,clientY:240,preventDefault(){prevented=true}})
  assert.equal(prevented,true);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'photo');assert.ok(saved.notes.at(-1).extra.startsWith('data:image/png'))
  console.log('PASS image file drop saves a local photo without the editor')
-})().catch(e=>{console.error(e);process.exitCode=1})
 
 assert.equal(nav.children.length,4);assert.deepEqual(nav.children.map(b=>b.title),['メモを追加','画像を追加','リンクを追加','引用を追加']);console.log('PASS minimal toolbar retains four labeled creation controls')
 elements.boardTools.click();assert.equal(elements.boardControls.classList.contains('is-open'),true);elements.boardTools.click();assert.equal(elements.boardControls.classList.contains('is-open'),false);console.log('PASS mobile board controls open and close from the compact button')
+
+init();c=card(0);const pinTarget=c.note;
+down(c);move(c,310,200);up(c,310,200);finishAnimations();
+assert.equal(pinTarget.spiked,true);assert.equal(run('notes.length'),4);
+assert.ok(card(0).classList.contains('is-spiked'));
+swipe(card(0),120);assert.equal(noteCount(),4);assert.equal(pinTarget.spiked,true);
+c=card(0);down(c);move(c,310,200);up(c,310,200);
+assert.equal(pinTarget.spiked,false);elements.undo.click();assert.equal(pinTarget.spiked,true);
+console.log('PASS right swipe spikes and unspikes; protected swipe and undo are safe');
+init();c=card(0);const moving=c.note,target=card(1).note;down(c);advance(151);move(c,508,196);up(c,508,196);finishAnimations();
+assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].ids.length'),2);
+assert.equal(run('visibleCards().length'),3);assert.ok(saved.bundles.length);
+assert.ok(run('materialFor(notes.find(n=>n.id===bundles[0].ids.at(-1))).mass')>2);
+console.log('PASS deliberate hold overlap creates one heavier bundle with all members intact');
+let head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
+down(head);up(head,200,200);assert.equal(run('bundles[0].open'),true);
+assert.equal(run('visibleCards().length'),4);
+assert.equal(elements.editor.open,false);
+run('toggleBundle(bundles[0])');assert.equal(run('visibleCards().length'),3);
+head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
+swipe(head,120);assert.equal(noteCount(),4);assert.equal(run('bundles[0].open'),true);
+console.log('PASS collapsed bundle expands with a tap or left swipe and can be closed again');
+let member=elements.board.children.find(e=>e.note===moving);
+down(member);advance(151);move(member,800,840);up(member,800,840);finishAnimations();
+assert.equal(run('bundles.length'),0);assert.equal(noteCount(),4);
+elements.undo.click();assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].open'),true);
+console.log('PASS dragging a member out separates it; undo restores membership');
+run('toggleBundle(bundles[0])');
+head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
+down(head);move(head,320,200);up(head,320,200);assert.equal(moving.spiked,true);assert.equal(target.spiked,true);
+elements.tidy.click();assert.equal(noteCount(),2);assert.equal(run('bundles.length'),1);
+elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
+console.log('PASS spiking a bundle retains every member through cleanup; undo restores all cards');
+
+})().catch(e=>{console.error(e);process.exitCode=1})

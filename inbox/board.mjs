@@ -10,7 +10,7 @@ function num(v,d,l,h){if(v==null)return d;if(typeof v!=='number'||!Number.isFini
 function ref(v){if(!v||!ASSET_ID.test(v.id)||!Number.isInteger(v.parts)||v.parts<1||v.parts>MAX_PARTS||!Number.isInteger(v.length)||v.length<1||v.length>MAX_PART*MAX_PARTS||Math.ceil(v.length/MAX_PART)!==v.parts)fail();return {id:v.id,parts:v.parts,length:v.length}}
 function note(v){
  if(!v||!['memo','quote','link','photo'].includes(v.type))fail();
- const n={type:v.type,text:value(v.text,120000),x:num(v.x,0,-1e7,1e7),y:num(v.y,0,-1e7,1e7),r:num(v.r,0,-360,360),size:num(v.size,1,.55,2.25),pin:value(v.pin,32),color:v.color==='peach'?'peach':'',hasHeading:!!v.hasHeading};
+ const n={type:v.type,text:value(v.text,120000),x:num(v.x,0,-1e7,1e7),y:num(v.y,0,-1e7,1e7),r:num(v.r,0,-360,360),size:num(v.size,1,.55,2.25),pin:value(v.pin,32),color:v.color==='peach'?'peach':'',hasHeading:!!v.hasHeading,spiked:v.spiked===true};
  if(n.type==='link'){n.text=url(n.text);if(!n.text)fail();n.extra=value(v.extra,3000)}
  else if(n.type==='photo'){
   if(v.asset)n.asset=ref(v.asset);
@@ -65,6 +65,7 @@ export class BoardStore{
   try{input=await this.readJson(req);if(!CARD_ID.test(input.id)||!Number.isSafeInteger(input.base)||input.base<0||typeof input.deleted!=='boolean')fail();n=input.deleted?null:note(input.note)}
   catch{return j({ok:false,error:'invalid_card'},400)}
   const old=this.card(input.id);
+  if(n&&old?.note&&typeof input.note.spiked!=='boolean')n.spiked=old.note.spiked===true;
   if(old&&old.deleted===input.deleted&&!old.pending&&JSON.stringify(old.note)===JSON.stringify(n))return j({ok:true,record:old});
   if((old?.rev||0)!==input.base)return j({ok:false,error:'conflict',record:old},409);
   if(n?.asset&&!this.complete(n.asset))return j({ok:false,error:'asset_incomplete'},400);

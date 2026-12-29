@@ -141,7 +141,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return cors(new Response(null,{status:204}),origin);
     if (request.method === 'GET' && ['/', '/health'].includes(url.pathname)) {
-      return cors(json({ok:true,service:'shrike-inbox',protocol:2,configured:typeof env.INBOX_TOKEN === 'string' && env.INBOX_TOKEN.length >= 32}),origin);
+      return cors(json({ok:true,service:'shrike-inbox',protocol:2,spikeProtection:true,configured:typeof env.INBOX_TOKEN === 'string' && env.INBOX_TOKEN.length >= 32}),origin);
     }
     if (!((request.method === 'POST' && url.pathname === '/v1/capture') || (request.method === 'GET' && url.pathname === '/v1/inbox') ||
           (['GET','POST'].includes(request.method) && (url.pathname==='/v1/board'||url.pathname.startsWith('/v1/asset/'))))) {
