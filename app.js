@@ -12,6 +12,7 @@ for(const type in labels){
  btn.onclick=()=>edit({type})
  document.querySelector('nav').append(btn)
 }
+capture.innerHTML=icon('M8 4h8v4H8z M8 6H5v15h14V6h-3 M9 14h6 M12 11v6')
 undo.innerHTML=icon('M9 5l-6 6 6 6 M3 11h11q7 0 7 8')
 help.innerHTML=icon('M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 5 2q-2 1-2 3 M12 17h.1')
 help.onclick=()=>{stopBoardGlide();guide.showModal()}
@@ -23,7 +24,7 @@ const samples=[
  ['link',331,309,-3,'https://www.muji.com/jp/ja/','無印良品'],
  ['memo',650,280,4,'買いものリスト\n・コーヒー豆\n・オーツミルク\n・はちみつ']
 ].map(([type,x,y,r,text,extra],i)=>({type,x,y,r,text,extra,pin:['#bc5036','#426654','#b67927','#44636a','#bf5237','#53715d'][i],color:i===5?'peach':''}))
-let notes=[],deleted=[],db,X=0,Y=0,z=1
+let notes=[],deleted=[],db,X=0,Y=0,z=1,boardReady=false
 const request=indexedDB.open('shrike:'+new URL('.',location.href).pathname,1)
 request.onupgradeneeded=()=>request.result.createObjectStore('boards')
 function failed(){statusText.textContent='保存できません'}
@@ -58,15 +59,16 @@ request.onsuccess=()=>{
    }
   }
   transform()
+  boardReady=true
   persist()
  }
 }
-function persist(){
+function persist(message="✓ 保存済み"){
  if(!db)return failed()
  statusText.textContent='保存中…'
  const tx=db.transaction('boards','readwrite')
  tx.objectStore('boards').put({notes,X,Y,z,w:main.clientWidth,h:main.clientHeight},1)
- tx.oncomplete=()=>statusText.textContent='✓ 保存済み'
+ tx.oncomplete=()=>statusText.textContent=typeof message==='string'?message:'✓ 保存済み'
  tx.onabort=failed
 }
 function noteTransform(n,dx=0,dy=0,dr=0,s=1){
@@ -91,6 +93,7 @@ function render(){
   if(n.type==='photo'){
    const img=add('img')
    img.draggable=false
+   img.referrerPolicy="no-referrer"
    img.src=n.extra
    img.alt=n.text?'':'保存した画像'
    if(n.text)add('div',n.text).className='photo-caption'
@@ -149,13 +152,201 @@ function readImage(blob){
  reader.readAsDataURL(blob)
 }
 file.onchange=()=>file.files[0]&&readImage(file.files[0])
-document.onpaste=e=>{
+// Receives dragged/clipboard content without inserting third-party HTML.
+function httpURL(raw){
+ try{const u=new URL(String(raw||'').trim());return /^https?:$/.test(u.protocol)?u.href:''}catch{return ''}
+}
+function imageURL(raw){
+ const value=String(raw||'').trim()
+ if(/^data:image\/(?:png|jpe?g|webp|gif|avif|bmp|heic|heif|tiff);base64,/i.test(value)||value.startsWith('blob:'))return value
+ return httpURL(value)
+}
+function looksLikeImage(raw){
+ try{return /\.(png|jpe?g|webp|gif|avif|bmp|heic|heif|tiff|svg)$/i.test(new URL(raw).pathname)}catch{return false}
+}
+function transferContent(data){
+ if(!data)return {}
+ const files=[...Array.from(data.files||[])].filter(f=>/^image\//i.test(f.type))
+ if(!files.length)for(const item of Array.from(data.items||[])){
+  if(item.kind==='file'&&/^image\//i.test(item.type)){const f=item.getAsFile();if(f)files.push(f)}
+ }
+ const get=type=>{try{return data.getData(type)||''}catch{return ''}}
+ return {files,html:get('text/html'),text:get('text/plain'),uri:get('text/uri-list')}
+}
+function captureCandidate({html='',text='',uri=''}={}){
+ // Template contents are inert. Only read attributes and text, never attach.
+ let image='',caption='',href='',fragmentText=''
+ if(html){
+  const template=document.createElement('template')
+  template.innerHTML=html
+  const fragment=template.content
+  const images=fragment?.querySelectorAll('img')
+  fragmentText=fragment?.textContent?.trim()||''
+  if(images?.length===1&&fragmentText.length<160){
+   image=imageURL(images[0].getAttribute('src'))
+   caption=(images[0].getAttribute('alt')||'').slice(0,500)
+  }
+  if(!image&&fragment?.querySelector('a'))href=httpURL(fragment.querySelector('a').getAttribute('href'))
+ }
+ const line=String(uri).split(/\r?\n/).find(v=>v.trim()&&!v.startsWith('#'))||''
+ const input=String(text||fragmentText).trim(),url=httpURL(input)||httpURL(line)||href
+ if(image)return {type:'photo',url:image,text:caption}
+ if(url&&looksLikeImage(url))return {type:'photo',url,text:''}
+ if(url&&(!input||httpURL(input)||href===url&&input.length<120))return {type:'link',text:url,extra:input&&!httpURL(input)?input:''}
+ if(input)return {type:'quote',text:input,extra:''}
+ return null
+}
+function fileAsData(file){
+ return new Promise((resolve,reject)=>{
+  if(!/^image\//i.test(file.type)||file.size>30*1024*1024){reject(Error('画像は30MB以下にしてください'));return}
+  const reader=new FileReader()
+  reader.onload=()=>resolve(String(reader.result))
+  reader.onerror=()=>reject(Error('画像を読み込めません'))
+  reader.readAsDataURL(file)
+ })
+}
+function canDisplayImage(src){
+ return new Promise(resolve=>{
+  const img=new Image()
+  img.referrerPolicy='no-referrer'
+  let finished=false
+  const end=ok=>{if(finished)return;finished=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(ok)}
+  const timer=setTimeout(()=>end(false),6000)
+  img.onload=()=>end(img.naturalWidth>0);img.onerror=()=>end(false)
+  img.src=src
+ })
+}
+async function getCapturedImage(url){
+ // Copy image bytes when permitted; a visible external URL is an online-only fallback.
+ if(url.startsWith('data:')){
+  if(url.length>42*1024*1024||!await canDisplayImage(url))throw Error('画像を読み込めません')
+  return {extra:url,remote:false}
+ }
+ const control=new AbortController()
+ const timeout=setTimeout(()=>control.abort(),6000)
+ try{
+  const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:control.signal})
+  if(!response.ok)throw Error('画像へのアクセス不可')
+  const blob=await response.blob()
+  if(!/^image\//i.test(blob.type))throw Error('画像形式ではありません')
+  const extra=await fileAsData(blob)
+  if(!await canDisplayImage(extra))throw Error('画像を読み込めません')
+  return {extra,remote:false}
+ }catch{
+  if(httpURL(url)&&await canDisplayImage(url))return {extra:url,remote:true}
+  throw Error('画像を取り込めません。画像そのものをコピーするか、写真に保存して追加してください。')
+ }finally{clearTimeout(timeout)}
+}
+function swatchSpot(clientX,clientY){
+ const rect=main.getBoundingClientRect()
+ const x=Number.isFinite(clientX)?clientX-rect.left:main.clientWidth/2
+ const y=Number.isFinite(clientY)?clientY-rect.top:main.clientHeight*.4
+ return {x:(x-X)/z,y:(y-Y)/z}
+}
+function storeCapture(items,spot){
+ items.forEach((n,i)=>{
+  notes.push({...n,x:spot.x-(n.type==='photo'?145:130)+i*23,y:spot.y-30+i*26,r:0})
+ })
+ render()
+ persist(items.some(n=>n.remote)?'外部画像のURLで保存':'✓ 保存済み')
+}
+async function importCapture(content,spot){
+ if(!boardReady){alert('ボードを読み込んでいます。少し待ってからもう一度お試しください。');return false}
+ stopBoardGlide()
+ try{
+  const result=[]
+  if(content.files?.length){
+   if(content.files.length>20)throw Error('一度に取り込める画像は20枚までです。')
+   statusText.textContent='取り込み中…'
+   for(const file of content.files){
+    const extra=await fileAsData(file)
+    if(!await canDisplayImage(extra))throw Error('この画像形式を表示できません')
+    result.push({type:'photo',text:'',extra})
+   }
+  }else{
+   const n=captureCandidate(content)
+   if(!n)return false
+   if(n.type==='photo'){
+    statusText.textContent='取り込み中…'
+    const {extra,remote}=await getCapturedImage(n.url)
+    result.push({type:'photo',text:n.text,extra,remote})
+   }else if(content.probeImage&&n.type==='link'&&!content.html&&content.uri&&!n.extra){
+    // Some browsers expose dragged images as extensionless URI-list URLs.
+    statusText.textContent='取り込み中…'
+    if(await canDisplayImage(n.text)){
+     try{const {extra,remote}=await getCapturedImage(n.text);result.push({type:'photo',text:'',extra,remote})}
+     catch{result.push({type:'photo',text:'',extra:n.text,remote:true})}
+    }else result.push(n)
+   }else result.push(n)
+  }
+  if(!result.length)return false
+  storeCapture(result,spot)
+  return true
+ }catch(err){statusText.textContent='取り込み不可';alert(err.message||'取り込みに失敗しました');return false}
+}
+function openCapture(message){
+ if(editor.open||guide.open)return
+ // The fallback is an ordinary input so the system's long-press Paste remains available.
+ captureMessage.textContent=message||'コピーした画像・文章・URLを貼り付けてください。'
+ if(!captureDialog.open){captureText.value='';captureDialog.showModal()}
+ captureText.focus()
+}
+async function fromClipboard(){
+ if(editor.open||guide.open||captureDialog.open)return
+ stopBoardGlide()
+ try{
+  if(!navigator.clipboard?.read)throw Error('read unsupported')
+  const items=await navigator.clipboard.read()
+  const files=[]
+  let html='',text=''
+  for(const item of items){
+   const type=item.types.find(t=>/^image\//i.test(t))
+   if(type){files.push(await item.getType(type));continue}
+   if(!html&&item.types.includes('text/html'))html=await (await item.getType('text/html')).text()
+   if(!text&&item.types.includes('text/plain'))text=await (await item.getType('text/plain')).text()
+  }
+  if(files.length||html||text){
+   if(await importCapture({files,html,text},swatchSpot()))return
+  }
+  openCapture('取り込みたい内容をここにペーストしてください。')
+ }catch{openCapture('読み取りが許可されない場合は、入力欄を長押ししてペーストしてください。')}
+}
+capture.onclick=fromClipboard
+captureCancel.onclick=()=>captureDialog.close()
+captureDialog.querySelector('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(await importCapture({text:captureText.value},swatchSpot()))captureDialog.close()
+}
+document.onpaste=async e=>{
  if(guide.open)return
- const data=e.clipboardData,blob=data.files[0],s=data.getData('text/plain')
- if(blob?.type.startsWith('image/')&&(!editor.open||current.type==='photo')){
-  e.preventDefault()
-  readImage(blob)
- }else if(!editor.open&&s)edit({type:/^https?:\/\/\S+$/i.test(s)?'link':'memo'},s)
+ const content=transferContent(e.clipboardData)
+ if(editor.open){
+  // Editing an existing card retains native text paste.
+  if(content.files.length&&current.type==='photo'){e.preventDefault();readImage(content.files[0])}
+  return
+ }
+ if(!content.files.length&&!content.html&&!content.text&&!content.uri)return
+ e.preventDefault()
+ if(await importCapture(content,swatchSpot())&&captureDialog.open)captureDialog.close()
+}
+function acceptsDrag(data){
+ return Array.from(data?.types||[]).some(t=>['Files','text/html','text/plain','text/uri-list'].includes(t))
+}
+main.ondragover=e=>{
+ if(editor.open||guide.open||captureDialog.open||!acceptsDrag(e.dataTransfer))return
+ e.preventDefault();e.dataTransfer.dropEffect='copy'
+ main.classList.add('accepting-drop')
+}
+main.ondragleave=e=>{
+ if(!e.relatedTarget||!main.contains(e.relatedTarget))main.classList.remove('accepting-drop')
+}
+main.ondrop=async e=>{
+ main.classList.remove('accepting-drop')
+ if(editor.open||guide.open||captureDialog.open||!acceptsDrag(e.dataTransfer))return
+ e.preventDefault()
+ const content=transferContent(e.dataTransfer),spot=swatchSpot(e.clientX,e.clientY)
+ content.probeImage=true
+ await importCapture(content,spot)
 }
 area.oninput=()=>area.setCustomValidity('')
 cancel.onclick=()=>editor.close()

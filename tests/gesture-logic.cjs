@@ -25,8 +25,8 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus']
-const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'?'dialog':'div')]))
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave']
+const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
 const document={querySelector:q=>({main,textarea:area,nav})[q],createElement:t=>new El(t)}
 main.append(elements.board)
@@ -35,7 +35,7 @@ vm.runInContext(js,context)
 const run=s=>vm.runInContext(s,context)
 const init=(zoom=1)=>{
   timers.clear();animations.length=0;elements.editor.close();reduced=false
-  run("stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+  run("stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
@@ -170,3 +170,31 @@ assert.equal(photoCard.children[0].tagName,'IMG');assert.equal(photoCard.childre
 assert.equal(quoteCard.children[0].className,'quote-text');assert.equal(quoteCard.children[1].tagName,'EM')
 assert.equal(linkCard.children[1].tagName,'A');assert.equal(linkCard.children[1].href,linkCard.note.text)
 console.log('PASS material-specific markup preserves memo, image caption, quote source, and URL')
+
+init();assert.equal(run("captureCandidate({text:'https://example.test/picture.jpg'}).type"),'photo')
+assert.equal(run("captureCandidate({text:'https://example.test/article'}).type"),'link')
+assert.equal(run("captureCandidate({text:'選択した本文'}).type"),'quote')
+assert.equal(run("httpURL('javascript:alert(1)')"),'')
+assert.equal(run("imageURL('javascript:alert(1)')"),'')
+assert.equal(run("captureCandidate({uri:'# comment\\nhttps://example.test/page'}).text"),'https://example.test/page')
+console.log('PASS incoming image links, page links and excerpts are classified safely')
+init(2);run("X=10;Y=20;storeCapture([{type:'photo',text:'',extra:'data:image/png;base64,AAAA'}],swatchSpot(210,260))")
+assert.equal(noteCount(),5);assert.equal(run('notes.at(-1).x'),-45);assert.equal(run('notes.at(-1).y'),60)
+assert.equal(saved.notes.at(-1).type,'photo');assert.equal(saved.notes.at(-1).extra,'data:image/png;base64,AAAA')
+console.log('PASS external image is placed at board-space drop location and persisted')
+init();assert.equal(run("acceptsDrag({types:['Files']})"),true);assert.equal(run("acceptsDrag({types:['text/uri-list']})"),true);assert.equal(run("acceptsDrag({types:['application/unknown']})"),false)
+console.log('PASS supported drag types accepted without hijacking unrelated inputs')
+
+;(async()=>{
+ init();let prevented=false
+ await main.ondrop({dataTransfer:{types:['text/plain'],files:[],getData:t=>t==='text/plain'?'https://example.test/page':''},clientX:200,clientY:240,preventDefault(){prevented=true}})
+ assert.equal(prevented,true);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'link')
+ console.log('PASS external URL drop creates and saves a link without opening the editor')
+ init()
+ context.FileReader=class{readAsDataURL(){this.result='data:image/png;base64,AAAA';this.onload()}}
+ context.Image=class{set src(value){this.naturalWidth=1;this.onload()}}
+ prevented=false
+ await main.ondrop({dataTransfer:{types:['Files'],files:[{type:'image/png',size:200}],getData:()=>''},clientX:200,clientY:240,preventDefault(){prevented=true}})
+ assert.equal(prevented,true);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'photo');assert.ok(saved.notes.at(-1).extra.startsWith('data:image/png'))
+ console.log('PASS image file drop saves a local photo without the editor')
+})().catch(e=>{console.error(e);process.exitCode=1})
