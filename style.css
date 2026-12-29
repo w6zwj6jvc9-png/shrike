@@ -14,7 +14,7 @@ main{position:absolute;inset:var(--top) 0 0;overflow:hidden;touch-action:none;ba
 /* Four found objects; the note's outer box remains the gesture target.
    Irregular paper edges are drawn on a non-interactive backing, not
    clipped on the article, so text, selection and hit areas stay intact. */
-article{
+article,.paper-piece{
  position:absolute;width:260px;padding:27px 21px 21px;
  background:transparent;white-space:pre-wrap;overflow-wrap:anywhere;
  cursor:grab;line-height:1.72;
@@ -22,19 +22,19 @@ article{
  --paper-shadow:1px 2px 3px #21191130,1px 5px 8px #21191124;
  box-shadow:var(--paper-shadow);
 }
-article::after{
+article::after,.paper-piece::after{
  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
  background:var(--paper-color);
 }
-article::before{
+article::before,.paper-piece::before{
  content:"";position:absolute;z-index:2;top:5px;left:calc(50% - 3px);
  width:6px;height:17px;border-radius:3px 3px 60% 60%;
  transform:rotate(23deg);
  background:linear-gradient(90deg,#211e1b 0%,#605a50 30%,#aba28d 44%,#4c463d 62%,#292520 85%);
  box-shadow:1px 2px 2px #221e1a65;pointer-events:none;
 }
-article > *{position:relative;z-index:1}
-article b{display:block;font-size:18px;font-weight:650;margin-bottom:7px;line-height:1.5}
+article > *,.paper-piece > *{position:relative;z-index:1}
+article b,.paper-piece b{display:block;font-size:18px;font-weight:650;margin-bottom:7px;line-height:1.5}
 .memo{--paper-color:linear-gradient(164deg,#f3ead5,#eadcc0);font-size:16px}
 .memo::after{clip-path:polygon(0 0,99.4% .5%,100% 98.1%,87% 98.9%,76% 98.3%,63% 99.4%,52% 98.8%,40% 100%,29% 99%,18% 99.4%,8% 98.5%,.2% 99.3%)}
 .memo.peach{--paper-color:linear-gradient(164deg,#e7cbb2,#d9b69b)}
@@ -91,12 +91,12 @@ header{gap:2px}header b{display:none}strong{font-size:26px}small{font-size:11px;
 aside{bottom:calc(var(--bottom) + 82px);left:12px;padding:1px}
 nav button{width:min(22vw,80px)}
 }
-article{touch-action:none;-webkit-touch-callout:none}.link a{padding:6px 0} .photo img{-webkit-touch-callout:none}
+article,.paper-piece{touch-action:none;-webkit-touch-callout:none}.link a{padding:6px 0} .photo img{-webkit-touch-callout:none}
 
 
 /* Paper gestures: the moving card follows the finger, while the red track
    stays on the board. The pin and paper lift together for a held drag. */
-article{transform-origin:50% 50%;-webkit-tap-highlight-color:transparent;}
+article,.paper-piece{transform-origin:50% 50%;-webkit-tap-highlight-color:transparent;}
 article.is-lifted{z-index:22;cursor:grabbing}
 article.is-swiping,article.is-settling,article.is-deleting{z-index:21}
 article.is-deleting{pointer-events:none}
@@ -147,10 +147,10 @@ header button{width:44px;flex:0 0 44px;border-radius:8px}
 header svg{stroke-width:1.45;width:23px;height:23px}
 header #help svg{width:18px;height:18px}
 main{background:#756453 url(shrike-wood.webp) center/960px auto repeat;box-shadow:inset 0 2px 5px #211f1c22}
-article{--paper-color:#ebe3d4;--paper-shadow:1px 3px 3px #18141046,2px 6px 9px #18141030;color:var(--ink)}
-article::after{background:var(--paper-color)}
+article,.paper-piece{--paper-color:#ebe3d4;--paper-shadow:1px 3px 3px #18141046,2px 6px 9px #18141030;color:var(--ink)}
+article::after,.paper-piece::after{background:var(--paper-color)}
 /* Small dark metal tacks; entirely static, without GPU-heavy filters. */
-article::before{top:5px;left:calc(50% - 6px);width:12px;height:12px;transform:none;border-radius:50%;background:radial-gradient(circle at 32% 26%,#b2a99b 0%,#766d60 19%,#484138 38%,#2b2723 65%,#1f1b18 100%);box-shadow:1px 2px 3px #1b1510a0}
+article::before,.paper-piece::before{top:5px;left:calc(50% - 6px);width:12px;height:12px;transform:none;border-radius:50%;background:radial-gradient(circle at 32% 26%,#b2a99b 0%,#766d60 19%,#484138 38%,#2b2723 65%,#1f1b18 100%);box-shadow:1px 2px 3px #1b1510a0}
 .memo{--paper-color:linear-gradient(150deg,#fff8ea14,#c5ad8330),url(shrike-paper.webp) 0 0/384px auto;font-family:"Hiragino Mincho ProN","YuMincho","Yu Mincho",Georgia,serif;font-size:17px;line-height:1.78}
 .memo::after{border-radius:3px 2px 3px 2px}
 .memo.peach{--paper-color:linear-gradient(164deg,#ca957546,#b3835e61),url(shrike-paper.webp) 0 0/384px auto}
@@ -222,3 +222,12 @@ dialog #memoHeadingRow[hidden]{display:none}
 .photo{--paper-shadow:0 2px 0 #d3c5ae,0 3px 0 #a3957c,1px 4px 0 #6a594888,2px 6px 5px #17130f50,3px 9px 11px #17130f38}
 .quote{--paper-shadow:0 1px 1px #19151032,1px 3px 4px #18141028}
 .link{--paper-shadow:0 2px 0 #987347a6,1px 3px 0 #62492e77,1px 4px 3px #18141045,2px 6px 7px #18141030}
+
+/* Active soft paper is drawn in contiguous, independently bent strips.
+   The original card is still the only interactive and accessible target. */
+article.is-flexing{box-shadow:none}
+article.is-flexing::before,article.is-flexing::after,article.is-flexing>:not(.paper-flex){visibility:hidden}
+article>.paper-flex{position:absolute;inset:0;z-index:3;pointer-events:none;visibility:visible;overflow:visible}
+.paper-flex,.paper-slice,.paper-piece{pointer-events:none!important}
+.paper-slice{position:absolute;inset:0;transform-origin:0 0;overflow:visible}
+.paper-piece{position:absolute;inset:0;margin:0;transform:none!important;cursor:inherit}

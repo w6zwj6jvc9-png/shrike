@@ -17,6 +17,7 @@ class El {
  querySelectorAll(q){return this.children.filter(el=>el instanceof El&&el.matches(q))}
  matches(q){if(q==='a')return this.tagName==='A';if(q.startsWith('article'))return this.tagName==='ARTICLE'&&(!q.includes(':not')||!this.classList.contains('is-deleting'));return false}
  closest(q){return this.matches(q)?this:this.parent?.closest(q)||null}
+ cloneNode(deep=false){const e=new El(this.tagName.toLowerCase());e.className=this.className;e.textContent=this.textContent;if(deep)for(const c of this.children)e.append(c instanceof El?c.cloneNode(true):c);return e}
  setAttribute(){}
  animate(frames,options){const a={frames,options,cancel(){this.cancelled=true}};animations.push(a);return a}
  showModal(){this.open=true} close(){this.open=false;this.onclose?.()}
@@ -67,7 +68,7 @@ assert.ok(run('gesture.displayDistance>gesture.threshold'));
 assert.ok(run('gesture.distance>gesture.displayDistance'));
 assert.equal(c._paper.x,run('gesture.card.note.x-gesture.displayDistance/z'));
 assert.ok(Math.abs(c._paper.r-c.note.r)<=3.4*1.12+.001);
-assert.ok(Math.abs(c._paper.b)<=.50*1.12+.001);
+assert.ok(Math.abs(c._paper.b)<=2*1.12+.001);
 up(c,-10000,200);
 assert.ok(c._paper.target);const endX=c._paper.target.x;
 assert.ok(Math.abs(endX-c.note.x)<220);
@@ -97,10 +98,10 @@ console.log('PASS touching the board stops inertia immediately')
 init();down(main);advance(16);move(main,140,200);advance(85);up(main,140,200);const pausedX=run('X');frames(20);assert.equal(run('X'),pausedX);
 console.log('PASS a paused pan does not coast')
 init();c=card(0);const startNoteX=c.note.x;down(c);advance(150);const baseTransform=c.style.transform;move(c,260,200);
-assert.equal(c.note.x,startNoteX+60);assert.equal(c.style.transform,baseTransform);advance(16);
-assert.notEqual(c.style.transform,baseTransform);assert.notEqual(c.style.transform,run('noteTransform(notes.at(-1))'));assert.ok(run('Math.hypot(gesture.card.note.x-gesture.visualX,gesture.card.note.y-gesture.visualY)*z<=28.0001'));
+assert.equal(c.note.x,startNoteX+60);assert.notEqual(c.style.transform,baseTransform);assert.equal(c._paper.x,c.note.x);advance(16);
+assert.notEqual(c.style.transform,baseTransform);assert.notEqual(c.style.transform,run('noteTransform(notes.at(-1))'));assert.equal(run('Math.hypot(gesture.card.note.x-gesture.visualX,gesture.card.note.y-gesture.visualY)*z'),0);
 const vxBefore=c._paper.vx,visualBefore=c.style.transform;up(c,260,200);assert.equal(c._paper.vx,vxBefore);assert.equal(c.style.transform,visualBefore);assert.equal(saved.notes.at(-1).x,startNoteX+60);finishAnimations();assert.equal(c.style.transform,run('noteTransform(notes.at(-1))'));
-console.log('PASS drag has limited visual lag and lands at the exact intended coordinate')
+console.log('PASS drag follows the finger immediately and lands at the exact intended coordinate')
 init();c=card(0);down(c);advance(45);move(c,145,200);assert.ok(track().classList.contains('is-armed'));advance(5);up(c,145,200);finishAnimations();assert.equal(noteCount(),3);
 console.log('PASS a decisive flick shorter than the full distance deletes')
 init();c=card(0);down(c);advance(120);move(c,145,200);advance(85);up(c,145,200);finishAnimations();assert.equal(noteCount(),4);
@@ -121,9 +122,9 @@ console.log('PASS a vertical gesture on a note is handed to board panning')
 init();c=card(0);down(c);move(c,182,201);assert.ok(track());move(c,180,245);assert.equal(run('gesture.mode'),'pan');assert.equal(run('Y'),45);up(c,180,245);finishAnimations();assert.equal(noteCount(),4);
 console.log('PASS an unarmed shallow swipe can redirect into a pan')
 init();c=card(0);down(c);advance(20);move(c,170,200);advance(20);up(c,170,200);advance(16);
-const beforeGrab=c.style.transform,visibleX=c._paper.x;
-down(c);assert.equal(c.style.transform,beforeGrab);assert.equal(c._paper.x,visibleX);advance(150);move(c,220,200);up(c,220,200);finishAnimations();
-assert.ok(Math.abs(c.note.x-(visibleX+20))<.00001);assert.equal(noteCount(),4);
+const beforeGrab=c.style.transform,visibleX=c._paper.x+run("pivotCorrection(board.querySelectorAll('article')[0]._paper).x");
+down(c);assert.equal(c.style.transform,beforeGrab);assert.ok(Math.abs(c._paper.x+run("pivotCorrection(board.querySelectorAll('article')[0]._paper).x")-visibleX)<.000001);const regrippedX=c._paper.x;advance(150);move(c,220,200);up(c,220,200);finishAnimations();
+assert.ok(Math.abs(c.note.x-(regrippedX+20))<.00001);assert.equal(noteCount(),4);
 console.log('PASS regrabbing returning paper continues from the visible position')
 init();c=card(0);down(c);advance(18);move(c,165,200);advance(10);move(c,145,200);up(c,145,200);
 assert.equal(noteCount(),3);assert.ok(c._paper.vx<0);assert.ok(c._paper.kind==='peel');assert.ok(c._paper.job);
@@ -268,11 +269,11 @@ for(const idx of [0,1,2,4]){
  assert.equal(run('motionEngine.jobs.size'),0)
  materialMotion[type]={pressed,lifted,lag,bend,tilt}
 }
-assert.ok(materialMotion.photo.lag>materialMotion.memo.lag&&materialMotion.memo.lag>materialMotion.quote.lag)
+assert.ok(Object.values(materialMotion).every(m=>m.lag===0))
 assert.ok(materialMotion.quote.pressed<materialMotion.memo.pressed&&materialMotion.memo.pressed<materialMotion.link.pressed&&materialMotion.link.pressed<materialMotion.photo.pressed)
 assert.ok(materialMotion.quote.bend>materialMotion.memo.bend&&materialMotion.memo.bend>materialMotion.photo.bend)
 assert.ok(materialMotion.quote.tilt>materialMotion.photo.tilt)
-console.log('PASS different card masses and stiffnesses create measurable drag lag, deformation and settling; no saved distortion')
+console.log('PASS direct contact position is identical for all card types; flex and settling differ')
 const materialSwipe={}
 for(const idx of [0,1,2,4]){
  init();run('notes=samples.map(n=>({...n}));render()')
@@ -284,11 +285,42 @@ for(const idx of [0,1,2,4]){
  down(target);advance(25);move(target,70,200);up(target,70,200);finishAnimations();assert.equal(noteCount(),5)
 }
 assert.ok(materialSwipe.quote.angle>materialSwipe.link.angle&&materialSwipe.link.angle>materialSwipe.memo.angle&&materialSwipe.memo.angle>materialSwipe.photo.angle)
-assert.ok(materialSwipe.quote.angle>=4&&materialSwipe.photo.angle<.5)
+assert.ok(materialSwipe.quote.angle>=3&&materialSwipe.photo.angle<.5)
 assert.ok(materialSwipe.quote.bend>1.5&&materialSwipe.photo.bend===0&&materialSwipe.link.bend===0)
-assert.ok(materialSwipe.link.offsetY<-3&&materialSwipe.photo.offsetY===0)
+assert.ok(Object.values(materialSwipe).every(m=>m.offsetY===0))
 assert.equal(materialSwipe.quote.distance,materialSwipe.photo.distance)
 console.log('PASS materials tilt differently during swipes without changing deletion thresholds or cancellation')
+
+
+// Real deformation is piecewise, not a whole-card shear.
+init();let soft=card(2);down(soft);advance(140);move(soft,140,200)
+assert.ok(soft._paper.flexLayer);assert.ok(soft.classList.contains('is-flexing'))
+assert.ok(soft._paper.pieces.length>=6);assert.ok(new Set(soft._paper.pieces.map(piece=>piece.slice.style.transform)).size>=4)
+assert.ok(!soft.style.transform.includes('skew'));const onFinger=run("paperCurve(gesture.card._paper.anchor.x,gesture.card._paper.anchor.x,gesture.card._paper.b,gesture.card._paper.w)")
+near(onFinger.y,0);near(onFinger.x,soft._paper.anchor.x*soft._paper.w)
+cancel(soft,140,200);finishAnimations();assert.equal(soft._paper.flexLayer,null);assert.equal(soft.classList.contains('is-flexing'),false);assert.equal(noteCount(),4)
+for(const idx of [1,4]){
+ init();run('notes=samples.map(n=>({...n}));render()');const rigid=card(idx)
+ down(rigid);advance(140);move(rigid,140,200);assert.ok(!rigid._paper.flexLayer);cancel(rigid,140,200);finishAnimations()
+}
+console.log('PASS soft paper has several connected curved segments anchored at the finger; rigid cards never create flex layers')
+// The visual pivot corrects rotation and lift without displacing the touch.
+init();c=card(0);down(c,100,120);
+const fixed=run("(()=>{const p=gesture.card._paper,n=p.card.note,c=pivotCorrection(p),a=p.anchor,dx=(a.x-.5)*p.w,dy=(a.y-.5)*p.h,r=p.r*Math.PI/180;return [p.x+c.x+p.w/2+noteSize(n)*p.s*(dx*Math.cos(r)-dy*Math.sin(r)),p.y+c.y+p.h/2+noteSize(n)*p.s*(dx*Math.sin(r)+dy*Math.cos(r))]})()")
+run("gesture.card._paper.r+=8;gesture.card._paper.s=1.05;drawPaper(gesture.card._paper)")
+const same=run("(()=>{const p=gesture.card._paper,n=p.card.note,c=pivotCorrection(p),a=p.anchor,dx=(a.x-.5)*p.w,dy=(a.y-.5)*p.h,r=p.r*Math.PI/180;return [p.x+c.x+p.w/2+noteSize(n)*p.s*(dx*Math.cos(r)-dy*Math.sin(r)),p.y+c.y+p.h/2+noteSize(n)*p.s*(dx*Math.sin(r)+dy*Math.cos(r))]})()")
+near(fixed[0],same[0]);near(fixed[1],same[1]);cancel(c,100,120);finishAnimations()
+console.log('PASS lifting or rotating a card keeps the grabbed point fixed')
+const drift={}
+for(const idx of [0,1,2,4]){
+ init();run('notes=samples.map(n=>({...n}));render()');const target=card(idx)
+ const origin=target.note.x
+ run("(()=>{const c=board.querySelectorAll('article')["+idx+"],p=paperFor(c);p.vx=600;restorePaper(c)})()")
+ advance(16);drift[target.note.type]=Math.abs(target._paper.x-origin)
+ finishAnimations();near(target._paper.x,origin);assert.equal(target.style.transform,run("noteTransform(notes["+idx+"])"))
+}
+assert.ok(drift.photo>drift.quote)
+console.log('PASS equal release velocity produces different bounded momentum, without changing the final location')
 
 ;(async()=>{
  init();let prevented=false
