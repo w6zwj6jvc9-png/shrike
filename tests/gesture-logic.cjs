@@ -25,7 +25,7 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
 const document={querySelector:q=>({main,textarea:area,nav,'#boardTools':elements.boardTools,'#boardControls':elements.boardControls})[q],createElement:t=>new El(t)}
@@ -165,7 +165,7 @@ console.log('PASS reduced motion zooms immediately')
 
 init();run('notes=samples.map(n=>({...n}));render()')
 const memoCard=card(0),photoCard=card(1),quoteCard=card(2),linkCard=card(4)
-assert.equal(memoCard.children[1].className,'memo-body')
+assert.equal(memoCard.children[0].className,'memo-body')
 assert.equal(photoCard.children[0].tagName,'IMG');assert.equal(photoCard.children[1].className,'photo-caption')
 assert.equal(quoteCard.children[0].className,'quote-text');assert.equal(quoteCard.children[1].tagName,'EM')
 assert.equal(linkCard.children[1].tagName,'A');assert.equal(linkCard.children[1].href,linkCard.note.text)
@@ -229,6 +229,21 @@ console.log('PASS automatic composition fits differently sized objects without o
 init();run('notes=[];render()');for(let i=0;i<12;i++)run("storeCapture([{type:'memo',text:'note',extra:''}],swatchSpot())")
 assert.ok(run("(()=>{const a=[...board.querySelectorAll('article')].map(cardBounds);return a.every((b,i)=>a.slice(i+1).every(c=>!overlaps(b,c,1)))})()"))
 console.log('PASS consecutive additions avoid stacking on top of one another')
+
+// Existing notes retain every character, with heading disabled by default.
+init();run("notes[0].text='600\\n108\\n130';render()")
+const initialPlain=run('notes[0].text')
+assert.equal(card(0).children.length,1);assert.equal(card(0).children[0].className,'memo-body');assert.equal(card(0).children[0].textContent,initialPlain)
+run('edit(notes[0])');assert.equal(elements.memoHeading.checked,false);assert.equal(elements.memoHeadingRow.hidden,false);elements.memoHeading.checked=true
+elements.editor.form.onsubmit({preventDefault(){}})
+assert.equal(saved.notes[0].text,initialPlain);assert.equal(saved.notes[0].hasHeading,true);assert.equal(card(0).children[0].tagName,'B');assert.equal(card(0).children[0].className,'has-body');assert.equal(card(0).children[0].textContent,'600')
+run('edit(notes[0])');assert.equal(elements.memoHeading.checked,true);elements.memoHeading.checked=false;elements.editor.form.onsubmit({preventDefault(){}})
+assert.equal(saved.notes[0].text,initialPlain);assert.equal(saved.notes[0].hasHeading,undefined);assert.equal(card(0).children[0].textContent,initialPlain);console.log('PASS existing memo keeps every character, first line heading is optional and reversible')
+init();run('edit({type:"memo"})');assert.equal(elements.memoHeading.checked,false);area.value='モズのはやにえ';elements.editor.form.onsubmit({preventDefault(){}});assert.equal(saved.notes.at(-1).hasHeading,undefined);assert.equal(card(noteCount()-1).children[0].className,'memo-body')
+run('edit(notes.at(-1))');elements.memoHeading.checked=true;elements.editor.form.onsubmit({preventDefault(){}});assert.equal(card(noteCount()-1).children[0].tagName,'B');assert.equal(card(noteCount()-1).children[0].className,'');console.log('PASS single-line heading has no redundant divider')
+run('edit(notes.at(-1))');elements.switchTextType.click();assert.equal(elements.memoHeadingRow.hidden,true);elements.switchTextType.click();assert.equal(elements.memoHeadingRow.hidden,false);assert.equal(elements.memoHeading.checked,true);elements.cancel.click()
+run('edit(notes[2])');assert.equal(elements.memoHeadingRow.hidden,true);assert.equal(elements.memoHeading.checked,false);elements.cancel.click();console.log('PASS heading switch only appears for memos and survives a draft type round trip')
+
 ;(async()=>{
  init();let prevented=false
  await main.ondrop({dataTransfer:{types:['text/plain'],files:[],getData:t=>t==='text/plain'?'https://example.test/page':''},clientX:200,clientY:240,preventDefault(){prevented=true}})

@@ -146,9 +146,15 @@ function render(){
    a.target='_blank'
    a.rel='noopener noreferrer'
   }else{
-   const [title,...body]=n.text.split('\n')
-   add('b',title)
-   if(body.length)add('div',body.join('\n')).className='memo-body'
+   // Old and imported notes are plain text unless the user opts in.
+   if(n.hasHeading===true){
+    const [title,...body]=n.text.split('\n')
+    const heading=add('b',title)
+    if(body.length){
+     heading.className='has-body'
+     add('div',body.join('\n')).className='memo-body'
+    }
+   }else add('div',n.text).className='memo-body'
   }
   board.append(el)
  })
@@ -169,6 +175,8 @@ function edit(n,value='',image=''){
  switchTextType.hidden=!['memo','quote'].includes(editType)
  switchTextType.textContent=editType==='quote'?'メモに変更':'引用に変更'
  area.value=n.text||value
+ memoHeadingRow.hidden=editType!=='memo'
+ memoHeading.checked=n.type==='memo'&&n.hasHeading===true
  area.placeholder={memo:'メモを書く',link:'https://…',quote:'引用文',photo:'説明（任意）'}[n.type]
  area.required=n.type!=='photo'
  area.setCustomValidity('')
@@ -192,6 +200,7 @@ switchTextType.onclick=()=>{
  heading.textContent=labels[editType]
  switchTextType.textContent=editType==='quote'?'メモに変更':'引用に変更'
  area.placeholder=editType==='quote'?'引用文':'メモを書く'
+ memoHeadingRow.hidden=editType!=='memo'
  detail.hidden=editType!=='quote'
  detail.placeholder='出典URL・出典名（任意）'
  detail.value=editType==='quote'?draftCitation:''
@@ -538,6 +547,8 @@ editor.querySelector('form').onsubmit=e=>{
  current.type=editType
  current.size=Math.max(MIN_CARD_SIZE,Math.min(MAX_CARD_SIZE,Number.isFinite(nextSize)&&nextSize>0?nextSize:previousSize))
  current.text=text
+ if(editType==='memo'&&memoHeading.checked)current.hasHeading=true
+ else delete current.hasHeading
  const oldPicture=current.extra
  current.extra=editType==='photo'?picture:editType==='memo'?'':detail.value.trim()
  if(editType==='photo'){

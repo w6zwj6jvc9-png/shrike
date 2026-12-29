@@ -154,7 +154,8 @@ article::before{top:5px;left:calc(50% - 6px);width:12px;height:12px;transform:no
 .memo{--paper-color:linear-gradient(150deg,#fff8ea14,#c5ad8330),url(shrike-paper.webp) 0 0/384px auto;font-family:"Hiragino Mincho ProN","YuMincho","Yu Mincho",Georgia,serif;font-size:17px;line-height:1.78}
 .memo::after{border-radius:3px 2px 3px 2px}
 .memo.peach{--paper-color:linear-gradient(164deg,#ca957546,#b3835e61),url(shrike-paper.webp) 0 0/384px auto}
-.memo b{font-size:20px;font-weight:500;line-height:1.48;padding-bottom:7px;margin-bottom:10px;border-bottom:1px solid #81715b72}
+.memo b{font-size:20px;font-weight:500;line-height:1.48;margin-bottom:0}
+.memo b.has-body{padding-bottom:7px;margin-bottom:10px;border-bottom:1px solid #81715b72}
 .quote{--paper-color:linear-gradient(160deg,#e0dfdb36,#a7a39745),url(shrike-paper.webp) 0 0/384px auto;--paper-shadow:1px 2px 3px #18141034,2px 5px 7px #18141026;font-size:18px}
 .quote em{color:#5f574b;border-color:#80726055}
 .photo{padding:4px;background:#ede4d4 url(shrike-paper.webp) 0 0/384px auto;border-radius:1px;--paper-shadow:1px 3px 4px #17130f52,2px 7px 10px #17130f40}
@@ -204,3 +205,13 @@ button:focus-visible{outline:2px solid #c9ad85;outline-offset:1px}
  header button{width:40px;flex-basis:40px}
  nav{left:auto;right:max(18px,env(safe-area-inset-right));transform:none}
 }
+
+/* An optional first-line heading, without splitting stored text. */
+.heading-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:-4px 0 6px;color:#62574a;font-size:13px;cursor:pointer}
+dialog #memoHeading{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:42px;height:25px;border-radius:20px;margin:0;padding:0;background:#c9c0b2;border:1px solid #b9ae9d;cursor:pointer}
+dialog #memoHeading::before{content:"";position:absolute;width:19px;height:19px;left:2px;top:2px;border-radius:50%;background:#fff9ed;box-shadow:0 1px 2px #211f1c32;transition:transform 120ms ease}
+dialog #memoHeading:checked{background:#554637;border-color:#554637}
+dialog #memoHeading:checked::before{transform:translateX(17px)}
+dialog #memoHeading:focus-visible{outline:2px solid #78614b;outline-offset:2px}
+dialog #memoHeadingRow[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){dialog #memoHeading::before{transition:none}}
