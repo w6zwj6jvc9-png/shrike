@@ -3,7 +3,7 @@ const js=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8'
 const animations=[],timers=new Map();let clock=0,nextTimer=1,saved,reduced=false
 function later(fn,ms){const id=nextTimer++;timers.set(id,{fn,time:clock+ms});return id}
 function advance(ms){clock+=ms;for(const [id,t] of [...timers])if(t.time<=clock){timers.delete(id);t.fn()}}
-function finishAnimations(){for(const a of animations.splice(0))if(!a.cancelled)a.onfinish?.()}
+function finishAnimations(){for(let i=0;i<48;i++)advance(16);for(const a of animations.splice(0))if(!a.cancelled)a.onfinish?.()}
 class El {
  constructor(tag='div'){
   this.tagName=tag.toUpperCase();this.children=[];this.className='';this.style={setProperty:(k,v)=>this.style[k]=v};this.value='';this.open=false;this.offsetWidth=260;this.offsetHeight=160;this.clientWidth=390;this.clientHeight=784;this.form=tag==='dialog'?new El('form'):null
@@ -35,7 +35,7 @@ vm.runInContext(js,context)
 const run=s=>vm.runInContext(s,context)
 const init=(zoom=1)=>{
   timers.clear();animations.length=0;elements.editor.close();reduced=false
-  run("stopBoardGlide(false);gesture=null;points.clear();notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+  run("stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
@@ -49,7 +49,7 @@ function swipe(el,dist){down(el);move(el,200-dist,200);up(el,200-dist,200);finis
 init();let c=card(0);down(c);up(c,200,200);assert.equal(elements.editor.open,true);assert.equal(noteCount(),4);elements.editor.close();console.log('PASS tap opens editor')
 init();c=card(0);down(c);move(c,180,200);assert.ok(track());assert.equal(track().classList.contains('is-armed'),false);up(c,180,200);finishAnimations();assert.equal(noteCount(),4);assert.equal(track(),undefined);assert.equal(c.style.transform,run('noteTransform(notes[0])'));console.log('PASS short swipe returns, no deletion')
 init();c=card(0);down(c);move(c,95,200);assert.equal(track().classList.contains('is-armed'),true);move(c,185,200);assert.equal(track().classList.contains('is-armed'),false);up(c,185,200);finishAnimations();assert.equal(noteCount(),4);console.log('PASS reverse before release cancels armed swipe')
-init();c=card(0);down(c);move(c,255,200);up(c,255,200);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);console.log('PASS right swipe does not edit or delete')
+init();c=card(0);down(c);move(c,255,200);up(c,255,200);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);assert.equal(run('X'),55);console.log('PASS right swipe over a note pans the board without edit or delete')
 init();const original=JSON.stringify(run('notes'));swipe(card(0),105);assert.equal(noteCount(),3);assert.equal(saved.notes.length,3);swipe(card(0),105);assert.equal(noteCount(),2);elements.undo.click();elements.undo.click();assert.equal(noteCount(),4);assert.equal(JSON.stringify(run('notes')),original);assert.equal(elements.undo.disabled,true);console.log('PASS two consecutive deletions and undo preserves order and content')
 init(.5);c=card(0);const ox=c.note.x,oy=c.note.y;down(c);advance(149);assert.equal(c.classList.contains('is-lifted'),false);advance(1);assert.equal(c.classList.contains('is-lifted'),true);move(c,150,245);up(c,150,245);assert.equal(c.note.x,ox-100);assert.equal(c.note.y,oy+90);assert.equal(noteCount(),4);assert.equal(c.classList.contains('is-lifted'),false);assert.equal(saved.notes.at(-1).x,ox-100);console.log('PASS long press picks up and moves at correct zoom')
 init();c=card(0);down(c);move(c,95,200);assert.ok(track().classList.contains('is-armed'));down(main,300,220,2);move(main,340,220,2);up(main,340,220,2);up(c,95,200);finishAnimations();assert.equal(noteCount(),4);assert.ok(run('z')>1);assert.equal(track(),undefined);console.log('PASS pinch cancels armed swipe and zooms')
@@ -67,8 +67,7 @@ assert.ok(run('gesture.displayDistance>gesture.threshold'));
 assert.ok(run('gesture.distance>gesture.displayDistance'));
 assert.equal(c.style.transform,run('noteTransform(gesture.card.note,-gesture.displayDistance/z,0,-Math.min(4,gesture.displayDistance/gesture.threshold*2.2))'));
 up(c,-10000,200);
-assert.ok(animations[0].frames[1].transform.includes('translate('));
-const endX=Number(animations[0].frames[1].transform.match(/translate\(([-.0-9]+)px/)[1]);
+assert.ok(c._paper.target);const endX=c._paper.target.x;
 assert.ok(Math.abs(endX-c.note.x)<220);
 finishAnimations();assert.equal(noteCount(),3);
 console.log('PASS extreme swipe is visually bounded and still deletes on release')
@@ -95,10 +94,10 @@ down(main,210,200);const stoppedX=run('X');frames(12);assert.equal(run('X'),stop
 console.log('PASS touching the board stops inertia immediately')
 init();down(main);advance(16);move(main,140,200);advance(85);up(main,140,200);const pausedX=run('X');frames(20);assert.equal(run('X'),pausedX);
 console.log('PASS a paused pan does not coast')
-init();c=card(0);const startNoteX=c.note.x,baseTransform=c.style.transform;down(c);advance(150);move(c,260,200);
+init();c=card(0);const startNoteX=c.note.x;down(c);advance(150);const baseTransform=c.style.transform;move(c,260,200);
 assert.equal(c.note.x,startNoteX+60);assert.equal(c.style.transform,baseTransform);advance(16);
 assert.notEqual(c.style.transform,baseTransform);assert.notEqual(c.style.transform,run('noteTransform(notes.at(-1))'));assert.ok(run('Math.hypot(gesture.card.note.x-gesture.visualX,gesture.card.note.y-gesture.visualY)*z<=28.0001'));
-up(c,260,200);assert.equal(c.style.transform,run('noteTransform(notes.at(-1))'));assert.equal(saved.notes.at(-1).x,startNoteX+60);finishAnimations();
+const vxBefore=c._paper.vx,visualBefore=c.style.transform;up(c,260,200);assert.equal(c._paper.vx,vxBefore);assert.equal(c.style.transform,visualBefore);assert.equal(saved.notes.at(-1).x,startNoteX+60);finishAnimations();assert.equal(c.style.transform,run('noteTransform(notes.at(-1))'));
 console.log('PASS drag has limited visual lag and lands at the exact intended coordinate')
 init();c=card(0);down(c);advance(45);move(c,145,200);assert.ok(track().classList.contains('is-armed'));advance(5);up(c,145,200);finishAnimations();assert.equal(noteCount(),3);
 console.log('PASS a decisive flick shorter than the full distance deletes')
@@ -112,3 +111,35 @@ init();down(main,100,200,1);down(main,200,200,2);move(main,201,200,2);assert.equ
 console.log('PASS pinch filters tiny movement while larger zoom remains responsive')
 init();reduced=true;down(main);advance(16);move(main,150,200);up(main,150,200);frames(20);assert.equal(run('X'),-50);assert.equal(run('coastFrame'),null);
 console.log('PASS reduced motion disables inertia')
+
+init();c=card(0);down(c);assert.ok(c.classList.contains('is-pressed'));up(c,200,200);assert.ok(!c.classList.contains('is-pressed'));assert.equal(elements.editor.open,true);elements.editor.close();
+console.log('PASS immediate press feedback does not delay tap editing')
+init();c=card(0);down(c);move(c,200,255);up(c,200,255);assert.equal(run('Y'),55);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);
+console.log('PASS a vertical gesture on a note is handed to board panning')
+init();c=card(0);down(c);move(c,182,201);assert.ok(track());move(c,180,245);assert.equal(run('gesture.mode'),'pan');assert.equal(run('Y'),45);up(c,180,245);finishAnimations();assert.equal(noteCount(),4);
+console.log('PASS an unarmed shallow swipe can redirect into a pan')
+init();c=card(0);down(c);advance(20);move(c,170,200);advance(20);up(c,170,200);advance(16);
+const beforeGrab=c.style.transform,visibleX=c._paper.x;
+down(c);assert.equal(c.style.transform,beforeGrab);assert.equal(c._paper.x,visibleX);advance(150);move(c,220,200);up(c,220,200);finishAnimations();
+assert.ok(Math.abs(c.note.x-(visibleX+20))<.00001);assert.equal(noteCount(),4);
+console.log('PASS regrabbing returning paper continues from the visible position')
+init();c=card(0);down(c);advance(18);move(c,165,200);advance(10);move(c,145,200);up(c,145,200);
+assert.equal(noteCount(),3);assert.ok(c._paper.vx<0);assert.ok(c._paper.kind==='peel');assert.ok(c._paper.job);
+finishAnimations();assert.equal(elements.board.querySelectorAll('article').length,3);
+console.log('PASS the swipe release spring inherits the drawn leftward velocity')
+init();c=card(0);down(c);advance(150);move(c,260,200);advance(16);const velocity=c._paper.vx;up(c,260,200);assert.equal(c._paper.vx,velocity);finishAnimations();assert.equal(run('motionEngine.jobs.size'),0);
+console.log('PASS the same spring continues from held motion through landing')
+init();c=card(0);down(c);move(c,95,200);up(c,95,200);assert.equal(noteCount(),3);elements.undo.click();finishAnimations();assert.equal(noteCount(),4);assert.equal(elements.board.querySelectorAll('article').length,4);assert.equal(run('motionEngine.jobs.size'),0);
+console.log('PASS undo interrupts a deletion animation safely')
+init();reduced=true;c=card(0);down(c);move(c,170,200);up(c,170,200);assert.equal(c.style.transform,run('noteTransform(notes[0])'));assert.equal(run('motionEngine.jobs.size'),0);assert.equal(noteCount(),4);
+console.log('PASS reduced motion settles paper immediately')
+
+init();c=card(0);down(c);move(c,182,201);move(c,180,245);assert.equal(run('gesture.mode'),'pan');
+down(main,300,200,2);move(main,330,200,2);up(main,330,200,2);up(c,180,245);finishAnimations();
+assert.equal(track(),undefined);assert.ok(!c.classList.contains('is-settling'));assert.equal(noteCount(),4);
+console.log('PASS redirecting into a two-finger gesture cleans up the old swipe')
+init();down(main);advance(16);move(main,130,200);up(main,130,200);assert.notEqual(run('coastFrame'),null);elements.help.click();const helpX=run('X');frames(20);assert.equal(run('X'),helpX);assert.equal(run('coastFrame'),null);elements.guide.close();
+console.log('PASS opening a dialog interrupts board inertia')
+
+init();c=card(0);const originalX=c.note.x,originalY=c.note.y;down(c);advance(16);assert.ok(c._paper.s<1);assert.equal(c._paper.x,originalX);assert.equal(c._paper.y,originalY);advance(134);advance(16);assert.ok(c._paper.s>0.982);assert.equal(c._paper.x,originalX);up(c,200,200);finishAnimations();assert.equal(c.note.x,originalX);
+console.log('PASS pressing and lifting scales around the paper itself, never its board position')
