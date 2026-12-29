@@ -229,7 +229,7 @@ scale.onclick=()=>{
 // A tap edits; a quick left swipe peels the paper off; a hold picks it up.
 // All gesture thresholds are in screen pixels, independent of board zoom.
 const points=new Map()
-const HOLD_MS=260, SLOP=8
+const HOLD_MS=150, TAP_RELEASE_MS=260, DRAG_SLOP=3, SLOP=8
 const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches
 let gesture=null,holdTimer=0
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value))
@@ -321,7 +321,26 @@ function settleSwipe(g,commit=false){
 function lift(g){
  if(gesture!==g||g.mode!=='press'||points.size!==1)return
  g.mode='hold'
+ g.holdOrigin=[...points.values()][0]
  g.card.classList.add('is-lifted')
+}
+function moveHeld(g,p,prev){
+ // The shorter hold should not turn normal finger tremor into a drag.
+ const from=g.changed?prev:g.holdOrigin
+ const dx=p.x-from.x,dy=p.y-from.y
+ if(!g.changed&&Math.hypot(dx,dy)<DRAG_SLOP)return
+ if(!dx&&!dy)return
+ const n=g.card.note
+ if(!g.changed){
+  notes.splice(notes.indexOf(n),1);notes.push(n);board.append(g.card)
+ }
+ n.x+=dx/z;n.y+=dy/z
+ position(g.card,n)
+ g.changed=true
+}
+function tapCard(g){
+ if(g.link)g.link.click()
+ else edit(g.card.note)
 }
 function clearCardGesture(g){
  if(!g)return
@@ -346,7 +365,7 @@ main.onpointerdown=e=>{
  const card=e.target.closest('article:not(.is-deleting)')
  if(card)clearSettle(card)
  gesture={
-  mode:card?'press':'pan',card,start:p,link:e.target.closest('a'),
+  mode:card?'press':'pan',card,start:p,pressedAt:e.timeStamp,link:e.target.closest('a'),
   changed:false,panStarted:false
  }
  if(card){
@@ -386,14 +405,7 @@ main.onpointermove=e=>{
  if(g.mode==='swipe'){
   followSwipe(g,p)
  }else if(g.mode==='hold'){
-  if(!dx&&!dy)return
-  const n=g.card.note
-  if(!g.changed){
-   notes.splice(notes.indexOf(n),1);notes.push(n);board.append(g.card)
-  }
-  n.x+=dx/z;n.y+=dy/z
-  position(g.card,n)
-  g.changed=true
+  moveHeld(g,p,prev)
  }else if(g.mode==='pan'){
   if(!g.panStarted){
    if(distance<4)return
@@ -404,7 +416,7 @@ main.onpointermove=e=>{
 }
 function endPointer(e,cancelled){
  if(!points.has(e.pointerId))return
- const g=gesture
+ const g=gesture,last=points.get(e.pointerId)
  points.delete(e.pointerId)
  clearHold()
  if(!g)return
@@ -421,8 +433,14 @@ function endPointer(e,cancelled){
   if(!cancelled)followSwipe(g,point(e))
   settleSwipe(g,!cancelled&&g.distance>=g.threshold)
  }else if(g.mode==='hold'){
+  if(!cancelled)moveHeld(g,point(e),last)
   g.card.classList.remove('is-lifted')
   if(g.changed)persist()
+  else if(!cancelled&&e.timeStamp-g.pressedAt<TAP_RELEASE_MS){
+   // An ordinary, slightly slower tap can cross the quick lift threshold.
+   // If the card has not been dragged, still open the editor.
+   tapCard(g)
+  }
  }else if(g.mode==='press'&&!cancelled){
   // A release can arrive before a final pointermove on a very fast swipe.
   const p=point(e),dx=p.x-g.start.x,dy=p.y-g.start.y
@@ -435,8 +453,7 @@ function endPointer(e,cancelled){
    return
   }
   // A tap on the existing URL itself retains its original navigation action.
-  if(g.link)g.link.click()
-  else edit(g.card.note)
+  tapCard(g)
  }else if(g.changed)persist()
 }
 main.onpointerup=e=>endPointer(e,false)

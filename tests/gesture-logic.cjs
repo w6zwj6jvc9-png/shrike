@@ -39,7 +39,7 @@ const init=(zoom=1)=>{
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
-const event=(target,x,y,id=1)=>({target,clientX:x,clientY:y,pointerId:id,button:0})
+const event=(target,x,y,id=1)=>({target,clientX:x,clientY:y,pointerId:id,button:0,timeStamp:clock})
 const down=(el,x=200,y=200,id=1)=>main.onpointerdown(event(el,x,y,id))
 const move=(el,x,y,id=1)=>main.onpointermove(event(el,x,y,id))
 const up=(el,x,y,id=1)=>main.onpointerup(event(el,x,y,id))
@@ -51,7 +51,7 @@ init();c=card(0);down(c);move(c,180,200);assert.ok(track());assert.equal(track()
 init();c=card(0);down(c);move(c,95,200);assert.equal(track().classList.contains('is-armed'),true);move(c,185,200);assert.equal(track().classList.contains('is-armed'),false);up(c,185,200);finishAnimations();assert.equal(noteCount(),4);console.log('PASS reverse before release cancels armed swipe')
 init();c=card(0);down(c);move(c,255,200);up(c,255,200);assert.equal(noteCount(),4);assert.equal(elements.editor.open,false);console.log('PASS right swipe does not edit or delete')
 init();const original=JSON.stringify(run('notes'));swipe(card(0),105);assert.equal(noteCount(),3);assert.equal(saved.notes.length,3);swipe(card(0),105);assert.equal(noteCount(),2);elements.undo.click();elements.undo.click();assert.equal(noteCount(),4);assert.equal(JSON.stringify(run('notes')),original);assert.equal(elements.undo.disabled,true);console.log('PASS two consecutive deletions and undo preserves order and content')
-init(.5);c=card(0);const ox=c.note.x,oy=c.note.y;down(c);advance(259);assert.equal(c.classList.contains('is-lifted'),false);advance(1);assert.equal(c.classList.contains('is-lifted'),true);move(c,150,245);up(c,150,245);assert.equal(c.note.x,ox-100);assert.equal(c.note.y,oy+90);assert.equal(noteCount(),4);assert.equal(c.classList.contains('is-lifted'),false);assert.equal(saved.notes.at(-1).x,ox-100);console.log('PASS long press picks up and moves at correct zoom')
+init(.5);c=card(0);const ox=c.note.x,oy=c.note.y;down(c);advance(149);assert.equal(c.classList.contains('is-lifted'),false);advance(1);assert.equal(c.classList.contains('is-lifted'),true);move(c,150,245);up(c,150,245);assert.equal(c.note.x,ox-100);assert.equal(c.note.y,oy+90);assert.equal(noteCount(),4);assert.equal(c.classList.contains('is-lifted'),false);assert.equal(saved.notes.at(-1).x,ox-100);console.log('PASS long press picks up and moves at correct zoom')
 init();c=card(0);down(c);move(c,95,200);assert.ok(track().classList.contains('is-armed'));down(main,300,220,2);move(main,340,220,2);up(main,340,220,2);up(c,95,200);finishAnimations();assert.equal(noteCount(),4);assert.ok(run('z')>1);assert.equal(track(),undefined);console.log('PASS pinch cancels armed swipe and zooms')
 init();c=card(0);down(c);move(c,90,200);cancel(c,90,200);finishAnimations();assert.equal(noteCount(),4);console.log('PASS pointercancel never commits deletion')
 init();c=card(0);down(c);move(c,90,200);main.onlostpointercapture(event(c,90,200));finishAnimations();assert.equal(noteCount(),4);console.log('PASS lost capture never commits deletion')
@@ -76,3 +76,12 @@ init();c=card(0);down(c);move(c,-10000,200);assert.ok(track().classList.contains
 console.log('PASS return from the swipe limit cancels deletion')
 for(const zoom of [.1,.5,1,3]){init(zoom);c=card(0);down(c);move(c,-1200,200);assert.ok(run('gesture.displayDistance<=gesture.threshold+18'));cancel(c,-1200,200);finishAnimations();assert.equal(noteCount(),4)}
 console.log('PASS physical swipe limit is stable across zoom levels')
+
+init();c=card(0);down(c);advance(190);assert.equal(c.classList.contains('is-lifted'),true);up(c,200,200);assert.equal(elements.editor.open,true);assert.equal(noteCount(),4);elements.editor.close();
+console.log('PASS a 190 ms tap still edits despite earlier lift')
+init();c=card(0);const initial=c.note.x;down(c);advance(150);move(c,201,200);move(c,202,200);assert.equal(c.note.x,initial);up(c,202,200);assert.equal(elements.editor.open,true);assert.equal(c.note.x,initial);elements.editor.close();
+console.log('PASS tiny finger jitter during quick lift does not move the card')
+init();c=card(0);const initialY=c.note.y;down(c);advance(151);up(c,200,223);assert.equal(c.note.y,initialY+23);assert.equal(elements.editor.open,false);
+console.log('PASS quick hold can move even if last movement is coalesced into release')
+init();c=card(0);down(c);advance(145);move(c,95,200);up(c,95,200);finishAnimations();assert.equal(noteCount(),3);
+console.log('PASS quick left swipe before lift still deletes')
