@@ -1,6 +1,6 @@
 const prefix='Shrike-'+self.registration.scope+'-'
-const key=prefix+'13'
-const assets=['./','index.html','style.css?v=13','app.js?v=13','bird.svg','180.png','192.png','512.png','manifest.webmanifest','weathered-wood.webp','lake.jpg','coffee.jpg']
+const key=prefix+'14'
+const assets=['./','index.html','style.css?v=14','app.js?v=14','bird.svg','180.png','192.png','512.png','manifest.webmanifest','weathered-wood.webp','lake.jpg','coffee.jpg']
 self.oninstall=e=>e.waitUntil(caches.open(key).then(c=>c.addAll(assets.map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting()))
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==key).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))
 self.onfetch=e=>{

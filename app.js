@@ -635,46 +635,73 @@ function fitBoard(){
 }
 scale.onclick=fitBoard
 function composeCards(cards){
- const gap=20
- // Big visual anchors first, smaller cards then fill available spaces.
- const entries=cards.map((card,i)=>{
+ const gap=22
+ const ranked=cards.map((card,i)=>{
   const r=tilt(i,card.note.type),m=cardMetrics(card,r)
   return {card,r,m,order:i,area:m.bw*m.bh}
- }).sort((a,b)=>(b.area*(b.card.note.type==='photo'?1.18:1))-(a.area*(a.card.note.type==='photo'?1.18:1))||a.order-b.order)
- const aspect=Math.max(.62,Math.min(1.75,main.clientWidth/Math.max(100,main.clientHeight-120)))
- const area=entries.reduce((sum,e)=>sum+(e.m.bw+gap)*(e.m.bh+gap),0)
- const width=Math.max(...entries.map(e=>e.m.bw),Math.sqrt(area*aspect)*1.02)
- const placed=[]
- let bottom=0,right=0
- for(const entry of entries){
-  const {m}=entry
-  let best=null,score=Infinity
-  const options=[[0,0],[0,bottom+gap]]
-  const edges=placed.length>42?placed.slice(-42):placed
-  for(const o of edges){
-   for(const y of [o.t,o.b-m.bh,(o.t+o.b-m.bh)/2])options.push([o.r+gap,y])
-   for(const x of [o.l,o.r-m.bw,(o.l+o.r-m.bw)/2,0])options.push([x,o.b+gap])
-   options.push([o.l-gap-m.bw,o.t],[o.l,o.t-gap-m.bh])
-  }
-  // Intersections of independent free edges help fill genuine holes.
-  if(edges.length<=24){
-   for(const x of [0,...edges.map(o=>o.r+gap)])for(const y of [0,...edges.map(o=>o.b+gap)])options.push([x,y])
-  }
-  for(const [x,y] of options){
-   if(x<-.001||y<-.001||x+m.bw>width+.001)continue
-   const box={l:Math.max(0,x),t:Math.max(0,y),r:x+m.bw,b:y+m.bh}
-   if(placed.some(o=>overlaps(box,o,gap-.001)))continue
-   const newBottom=Math.max(bottom,box.b),newRight=Math.max(right,box.r)
-   const enclosure=newBottom*newRight
-   const rank=enclosure+(newBottom-bottom)*width*.35+y*width*.12+x*4
-   if(rank<score){score=rank;best=box}
-  }
-  if(!best)best={l:0,t:bottom+gap,r:m.bw,b:bottom+gap+m.bh}
-  placed.push(best);bottom=Math.max(bottom,best.b);right=Math.max(right,best.r)
-  const n=entry.card.note
-  n.r=entry.r;n.x=(best.l+best.r)/2-m.w/2;n.y=(best.t+best.b)/2-m.h/2
+ }).sort((a,b)=>b.area-a.area||a.order-b.order)
+ const photos=ranked.filter(e=>e.card.note.type==='photo'),others=ranked.filter(e=>e.card.note.type!=='photo')
+ const entries=[]
+ // Use photographs as anchors, weaving paper and labels between them.
+ while(photos.length||others.length){
+  if(photos.length)entries.push(photos.shift())
+  if(others.length)entries.push(others.shift())
  }
- // Keep the center of the collection where it was, before fitting the view.
+ const usableW=Math.max(60,main.clientWidth-42),usableH=Math.max(60,main.clientHeight-(innerWidth<=760?150:100)-32)
+ const aspect=Math.max(.48,Math.min(2.15,usableW/usableH))
+ const area=entries.reduce((sum,e)=>sum+(e.m.bw+gap)*(e.m.bh+gap),0)
+ const largest=Math.max(...entries.map(e=>e.m.bw))
+ const base=Math.sqrt(area*aspect)
+ function pack(width){
+  const placed=[]
+  let bottom=0,right=0
+  for(const entry of entries){
+   const {m}=entry
+   let best=null,score=Infinity
+   const options=[[0,0],[0,bottom+gap]]
+   const edges=placed.length>42?placed.slice(-42):placed
+   for(const o of edges){
+    for(const y of [o.t,o.b-m.bh,(o.t+o.b-m.bh)/2])options.push([o.r+gap,y])
+    for(const x of [o.l,o.r-m.bw,(o.l+o.r-m.bw)/2,0])options.push([x,o.b+gap])
+    options.push([o.l-gap-m.bw,o.t],[o.l,o.t-gap-m.bh])
+   }
+   if(edges.length<=24){
+    for(const x of [0,...edges.map(o=>o.r+gap)])for(const y of [0,...edges.map(o=>o.b+gap)])options.push([x,y])
+   }
+   for(const [x,y] of options){
+    if(x<-.001||y<-.001||x+m.bw>width+.001)continue
+    const box={l:Math.max(0,x),t:Math.max(0,y),r:x+m.bw,b:y+m.bh}
+    if(placed.some(o=>overlaps(box,o,gap-.001)))continue
+    const newBottom=Math.max(bottom,box.b),newRight=Math.max(right,box.r)
+    // Favor filling the usable board width before introducing another tall row.
+    const naturalHeight=Math.max(newBottom,newRight/aspect)
+    const rank=naturalHeight*width+newBottom*newRight*.25+y*width*.055+x*3
+    if(rank<score){score=rank;best=box}
+   }
+   if(!best)best={l:0,t:bottom+gap,r:m.bw,b:bottom+gap+m.bh}
+   placed.push(best);bottom=Math.max(bottom,best.b);right=Math.max(right,best.r)
+  }
+  const fit=Math.min(usableW/right,usableH/bottom)
+  const density=entries.reduce((sum,e)=>sum+e.area,0)/(right*bottom)
+  const balance=Math.abs(Math.log((right/bottom)/aspect))
+  return {placed,score:-fit+balance*.045+(1-density)*.04}
+ }
+ // Try several widths rather than forcing one column count for every screen.
+ const factors=entries.length>75?[.95,1.25,1.55]:[.82,1,1.18,1.40,1.65]
+ const widths=[...new Set(factors.map(f=>Math.max(largest,base*f)))]
+ const winner=widths.map(pack).sort((a,b)=>a.score-b.score)[0]
+ const placed=winner.placed
+ // Give each sheet a little off-axis freedom without introducing collisions.
+ const shift=[[-4,2],[6,-5],[-3,7],[4,-2],[-6,3],[3,6],[0,-5]]
+ for(let i=0;i<entries.length;i++){
+  const original=placed[i],[dx,dy]=shift[i%shift.length]
+  const b={l:original.l+dx,r:original.r+dx,t:original.t+dy,b:original.b+dy}
+  if(!placed.some((o,j)=>i!==j&&overlaps(b,o,10)))placed[i]=b
+ }
+ for(let i=0;i<entries.length;i++){
+  const {card,r,m}=entries[i],b=placed[i],n=card.note
+  n.r=r;n.x=(b.l+b.r)/2-m.w/2;n.y=(b.t+b.b)/2-m.h/2
+ }
  return placed
 }
 function arrangeBoard(){
