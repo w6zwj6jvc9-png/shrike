@@ -21,7 +21,7 @@ header a{margin-left:auto;color:#ddd2c0;text-decoration:none;min-height:38px;dis
 .sheet img{display:block;width:100%;height:100%;pointer-events:none;user-select:none;-webkit-user-drag:none}
 .sheet[data-moving=true]{cursor:grabbing}
 .sheet:focus-visible{outline:2px solid #e8d4aa}
-#render{position:absolute;inset:0;width:100%;height:100%;z-index:2000;pointer-events:none}
+#render,#fallback{position:absolute;inset:0;width:100%;height:100%;z-index:2000;pointer-events:none}
 footer{padding:9px max(12px,env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:#24211d}
 .topline{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .materials,.modes{display:flex;gap:3px;align-items:center}
@@ -44,7 +44,7 @@ footer button[aria-pressed=true]{color:#f6ead4;background:#443b31;border-color:#
 </head>
 <body>
 <header><img src="bird.svg" alt=""><strong>Shrike</strong><span class="subtitle">素材の実験</span><a href="./">本体に戻る ↗</a></header>
-<main id="stage" aria-label="素材の比較ボード"><p id="hint">カードを掴んで動かす・振る・離す</p><canvas id="render" aria-hidden="true"></canvas><span id="status" role="status"></span></main>
+<main id="stage" aria-label="素材の比較ボード"><p id="hint">カードを掴んで動かす・振る・離す</p><canvas id="render" aria-hidden="true"></canvas><canvas id="fallback" aria-hidden="true"></canvas><span id="status" role="status"></span></main>
 <footer>
 <div class="topline">
 <div class="materials" aria-label="調整する素材"><button data-kind="memo" aria-pressed="false">メモ</button><button data-kind="quote" aria-pressed="true">引用</button><button data-kind="photo" aria-pressed="false">写真</button><button data-kind="link" aria-pressed="false">URL</button></div>
@@ -58,7 +58,8 @@ footer button[aria-pressed=true]{color:#f6ead4;background:#443b31;border-color:#
 </footer>
 <script>
 'use strict';
-const stage=document.querySelector('#stage'), canvas=document.querySelector('#render'), status=document.querySelector('#status');
+const stage=document.querySelector('#stage'), canvas=document.querySelector('#render'), fallback=document.querySelector('#fallback'), status=document.querySelector('#status');
+const ctx2=fallback.getContext('2d',{alpha:true});
 const $=s=>document.querySelector(s), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), mix=(a,b,t)=>a+(b-a)*t;
 const presets={
  memo:{name:'メモ',ratio:.82,flex:54,mass:25,lift:60},
@@ -67,7 +68,7 @@ const presets={
  link:{name:'URL',ratio:.53,flex:19,mass:51,lift:48}
 };
 const configs=JSON.parse(JSON.stringify(presets));
-let selected='quote', mode='material', active=null, raf=0, W=1,H=1, zIndex=1, prevFrame=0, gpu=null, cards=[], resetPending=false;
+let selected='quote', mode='material', active=null, raf=0, W=1,H=1, zIndex=1, prevFrame=0, gpu=null, cards=[];
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const image=src=>new Promise(resolve=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src=src;});
 function pathPaper(ctx,w,h,kind){
@@ -127,8 +128,45 @@ function makeGPU(){
  return {gl,buffer,u,textures:new Map()};
 }
 function getTexture(card){const {gl,textures}=gpu;if(textures.has(card.kind))return textures.get(card.kind);const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,card.texture);textures.set(card.kind,tex);return tex;}
-function resizeGPU(){const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(W*dpr));canvas.height=Math.max(1,Math.round(H*dpr));if(gpu){gpu.gl.viewport(0,0,canvas.width,canvas.height);gpu.gl.uniform2f(gpu.u.uSize,W,H);}}
-function clearGPU(){if(gpu)gpu.gl.clear(gpu.gl.COLOR_BUFFER_BIT);}
+function resizeGPU(){const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(W*dpr));canvas.height=Math.max(1,Math.round(H*dpr));fallback.width=canvas.width;fallback.height=canvas.height;if(gpu){gpu.gl.viewport(0,0,canvas.width,canvas.height);gpu.gl.uniform2f(gpu.u.uSize,W,H);}}
+function clearGPU(){if(gpu)gpu.gl.clear(gpu.gl.COLOR_BUFFER_BIT);if(ctx2){ctx2.setTransform(1,0,0,1,0,0);ctx2.clearRect(0,0,fallback.width,fallback.height);}}
+const pos=(i,j)=>(j*(NX+1)+i)*5;
+function render2D(a){
+ if(!ctx2)return;
+ const dpr=fallback.width/W,ctx=ctx2,img=a.c.texture;
+ ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,fallback.width,fallback.height);ctx.setTransform(dpr,0,0,dpr,0,0);
+ // The shadow follows the same deformed perimeter, not a rectangle.
+ ctx.beginPath();let start=true;
+ function outline(i,j){const p=pos(i,j),x=shadowVertices[p],y=shadowVertices[p+1];if(start){ctx.moveTo(x,y);start=false;}else ctx.lineTo(x,y);}
+ for(let i=0;i<=NX;i+=2)outline(i,0);for(let j=2;j<=NY;j+=2)outline(NX,j);
+ for(let i=NX-2;i>=0;i-=2)outline(i,NY);for(let j=NY-2;j>=0;j-=2)outline(0,j);
+ ctx.closePath();ctx.shadowColor='rgba(24,15,9,.39)';ctx.shadowBlur=(3+Math.max(a.lift,0)*.24)*dpr;ctx.fillStyle='rgba(24,15,9,.17)';ctx.fill();ctx.shadowColor='transparent';
+ function tri(p,q,r){
+  const x0=paperVertices[p],y0=paperVertices[p+1],x1=paperVertices[q],y1=paperVertices[q+1],x2=paperVertices[r],y2=paperVertices[r+1];
+  const u0=paperVertices[p+2]*img.width,v0=paperVertices[p+3]*img.height,u1=paperVertices[q+2]*img.width,v1=paperVertices[q+3]*img.height,u2=paperVertices[r+2]*img.width,v2=paperVertices[r+3]*img.height;
+  const D=(u1-u0)*(v2-v0)-(u2-u0)*(v1-v0);if(Math.abs(D)<.001)return;
+  const A=((x1-x0)*(v2-v0)-(x2-x0)*(v1-v0))/D,B=((y1-y0)*(v2-v0)-(y2-y0)*(v1-v0))/D;
+  const C=((u1-u0)*(x2-x0)-(u2-u0)*(x1-x0))/D,E=((u1-u0)*(y2-y0)-(u2-u0)*(y1-y0))/D;
+  const X=x0-A*u0-C*v0,Y=y0-B*u0-E*v0;
+  const mx=(x0+x1+x2)/3,my=(y0+y1+y2)/3;
+  // Subpixel overlap removes anti-aliased seams between adjacent triangles.
+  ctx.save();ctx.beginPath();
+  for(const [i,x,y] of [[0,x0,y0],[1,x1,y1],[2,x2,y2]]){const len=Math.hypot(x-mx,y-my)||1,px=x+(x-mx)*.48/len,py=y+(y-my)*.48/len;i?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.closePath();ctx.clip();
+  ctx.transform(A,B,C,E,X,Y);ctx.drawImage(img,0,0);
+  const shade=(paperVertices[p+4]+paperVertices[q+4]+paperVertices[r+4])/3;
+  if(Math.abs(shade-1)>.015){
+   // Reuse the original alpha silhouette so paper edges are never painted over.
+   ctx.globalCompositeOperation='source-atop';
+   ctx.fillStyle=shade<1?'rgba(26,20,15,'+((1-shade)*.94)+')':'rgba(255,248,229,'+((shade-1)*.75)+')';
+   ctx.fillRect(0,0,img.width,img.height);
+  }
+  ctx.restore();
+ }
+ // 14 x 11 quads on the CPU. The GPU renderer uses the finer 28 x 22 grid.
+ for(let j=0;j<NY;j+=2)for(let i=0;i<NX;i+=2){
+  const p=pos(i,j),q=pos(i+2,j),r=pos(i,j+2),s=pos(i+2,j+2);tri(p,q,r);tri(q,s,r);
+ }
+}
 function renderMesh(a){
  const {c}=a, cfg=configs[c.kind], flex=cfg.flex/100;
  // Cylindrical, direction-dependent curvature. The grip is the coordinate origin.
@@ -156,6 +194,7 @@ function renderMesh(a){
   maxZ=Math.max(maxZ,depth);maxDelta=Math.max(maxDelta,Math.hypot(dx-bx,dy-by));
  }
  a.mesh={curvature:turn,maxZ,maxDelta,anchorX:grip.x,anchorY:grip.y};
+ if(!gpu){render2D(a);return;}
  const {gl,u}=gpu;gl.clear(gl.COLOR_BUFFER_BIT);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,getTexture(c));
  gl.bindBuffer(gl.ARRAY_BUFFER,gpu.buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,shadowVertices);
  const blur=2+lift*.15, offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,-.7],[-.7,.7],[.7,-.7]];
@@ -177,7 +216,7 @@ function layout(){
   c.el.style.zIndex=String(i+1);c.el.style.transform='';c.el.style.filter='';c.el.style.opacity='1';updateDOM(c);});
  zIndex=cards.length;
 }
-function reset(){if(active)finish();Object.assign(configs,JSON.parse(JSON.stringify(presets)));mode='material';for(const el of document.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===mode));layout();select('quote');status.textContent=gpu?'':'立体表示に非対応：平面で比較';}
+function reset(){if(active)finish();Object.assign(configs,JSON.parse(JSON.stringify(presets)));mode='material';for(const el of document.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===mode));layout();select('quote');status.textContent=gpu||ctx2?'':'描画に非対応：平面で比較';}
 $('#reset').addEventListener('click',reset);
 function coords(e){const r=stage.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};}
 function placeFromGrip(a){const c=a.c;c.x=a.gx-a.ax*c.w;c.y=a.gy-a.ay*c.h;updateDOM(c);}
@@ -185,7 +224,7 @@ function finish(){if(!active)return;const a=active,c=a.c;active=null;cancelAnima
 function down(e,c){if(e.button!==0&&e.pointerType==='mouse')return;if(active?.held)return;e.preventDefault();if(active)finish();
  const p=coords(e);select(c.kind);c.el.style.zIndex=String(++zIndex);c.el.dataset.moving='true';const ax=clamp((p.x-c.x)/c.w,0,1),ay=clamp((p.y-c.y)/c.h,0,1);
  active={c,id:e.pointerId,held:true,ax,ay,gx:p.x,gy:p.y,lastX:p.x,lastY:p.y,vx:0,vy:0,oldVX:0,oldVY:0,bx:0,by:0,bvx:0,bvy:0,rot:0,rv:0,lift:0,lv:0,ivx:0,ivy:0,age:0,mesh:null};
- c.el.setPointerCapture(e.pointerId);prevFrame=performance.now();if(mode==='material'&&gpu)c.el.style.opacity='0';raf=requestAnimationFrame(frame);
+ c.el.setPointerCapture(e.pointerId);prevFrame=performance.now();if(mode==='material'&&(gpu||ctx2))c.el.style.opacity='0';raf=requestAnimationFrame(frame);
 }
 function move(e){const a=active;if(!a||!a.held||e.pointerId!==a.id)return;const p=coords(e);e.preventDefault();a.gx=p.x;a.gy=p.y;placeFromGrip(a);}
 function up(e){const a=active;if(!a||!a.held||e.pointerId!==a.id)return;if(e.type==='pointerup'){const p=coords(e);a.gx=p.x;a.gy=p.y;}a.held=false;a.age=0;
@@ -225,19 +264,19 @@ function frame(now){
   a.gx=mix(a.gx,gx,1-Math.exp(-dt*22));a.gy=mix(a.gy,gy,1-Math.exp(-dt*22));
  }
  placeFromGrip(a);
- if(material&&gpu)renderMesh(a);
+ if(material&&(gpu||ctx2))renderMesh(a);
  else{const scale=1+Math.max(0,a.lift)*.0011;a.c.el.style.transformOrigin=(a.ax*100)+'% '+(a.ay*100)+'%';a.c.el.style.transform='rotate('+a.rot+'rad) scale('+scale+')';a.c.el.style.filter='drop-shadow(1px '+(3+a.lift*.45)+'px '+(2+a.lift*.14)+'px #18120f66)';}
  if(!a.held&&(a.age>1.35||(a.age>.12&&Math.hypot(a.bx,a.by)<.012&&Math.abs(a.rot)<.004&&Math.abs(a.lift)<.45&&Math.hypot(a.ivx,a.ivy)<3))){finish();return;}
  raf=requestAnimationFrame(frame);
 }
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();gpu=null;if(active)active.c.el.style.opacity='1';status.textContent='立体表示を利用できません：平面表示';});
-canvas.addEventListener('webglcontextrestored',()=>{try{gpu=makeGPU();resizeGPU();if(gpu){status.textContent='';if(active&&mode==='material')active.c.el.style.opacity='0';}}catch{};});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();gpu=null;if(active)active.c.el.style.opacity=ctx2&&mode==='material'?'0':'1';status.textContent=ctx2?'':'立体表示に非対応：平面表示';});
+canvas.addEventListener('webglcontextrestored',()=>{try{gpu=makeGPU();resizeGPU();if(gpu){if(ctx2){ctx2.setTransform(1,0,0,1,0,0);ctx2.clearRect(0,0,fallback.width,fallback.height);}status.textContent='';if(active&&mode==='material')active.c.el.style.opacity='0';}}catch{};});
 new ResizeObserver(()=>{if(active)finish();layout();}).observe(stage);
 window.addEventListener('blur',()=>{if(active)finish();});
-window.__shrikeMaterialLab={state:()=>({mode,selected,webgl:!!gpu,cards:cards.map(c=>({kind:c.kind,x:c.x,y:c.y,w:c.w,h:c.h})),active:active?{kind:active.c.kind,held:active.held,gx:active.gx,gy:active.gy,mesh:active.mesh,lift:active.lift,rot:active.rot}:null})};
+window.__shrikeMaterialLab={state:()=>({mode,selected,webgl:!!gpu,renderer:gpu?'webgl':ctx2?'canvas2d':'flat',cards:cards.map(c=>({kind:c.kind,x:c.x,y:c.y,w:c.w,h:c.h})),active:active?{kind:active.c.kind,held:active.held,gx:active.gx,gy:active.gy,mesh:active.mesh,lift:active.lift,rot:active.rot}:null})};
 (async()=>{
  try{gpu=makeGPU();}catch(e){console.warn(e);gpu=null;}
- if(!gpu)status.textContent='立体表示に非対応：平面で比較';
+ if(!gpu&&!ctx2)status.textContent='立体表示に非対応：平面で比較';
  const [grain,photo]=await Promise.all([image('shrike-paper.webp'),image('lake.jpg')]);
  for(const kind of ['memo','quote','photo','link']){
   const texture=drawTexture(kind,grain,photo),el=document.createElement('button'),im=document.createElement('img');el.className='sheet';el.type='button';el.setAttribute('aria-label',presets[kind].name+'のカード');el.dataset.card=kind;im.alt='';im.src=texture.toDataURL('image/png');el.append(im);stage.append(el);
