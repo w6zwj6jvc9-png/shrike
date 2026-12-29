@@ -65,7 +65,9 @@ init();c=card(0);down(c);move(c,195,200);advance(10);move(c,-10000,200);
 assert.ok(run('gesture.displayDistance<=gesture.threshold+18'));
 assert.ok(run('gesture.displayDistance>gesture.threshold'));
 assert.ok(run('gesture.distance>gesture.displayDistance'));
-assert.equal(c.style.transform,run('noteTransform(gesture.card.note,-gesture.displayDistance/z,0,-Math.min(4,gesture.displayDistance/gesture.threshold*2.2))'));
+assert.equal(c._paper.x,run('gesture.card.note.x-gesture.displayDistance/z'));
+assert.ok(Math.abs(c._paper.r-c.note.r)<=3.4*1.12+.001);
+assert.ok(Math.abs(c._paper.b)<=.50*1.12+.001);
 up(c,-10000,200);
 assert.ok(c._paper.target);const endX=c._paper.target.x;
 assert.ok(Math.abs(endX-c.note.x)<220);
@@ -276,12 +278,15 @@ for(const idx of [0,1,2,4]){
  init();run('notes=samples.map(n=>({...n}));render()')
  const target=card(idx),originalR=target.note.r
  down(target);advance(140);move(target,150,200)
- materialSwipe[target.note.type]={angle:Math.abs(target._paper.r-originalR),distance:run('gesture.displayDistance'),threshold:run('gesture.threshold')}
+ materialSwipe[target.note.type]={angle:Math.abs(target._paper.r-originalR),bend:Math.abs(target._paper.b),offsetY:target._paper.y-target.note.y,distance:run('gesture.displayDistance'),threshold:run('gesture.threshold')}
  advance(90);up(target,150,200);finishAnimations();assert.equal(noteCount(),6)
  assert.equal(target.style.transform,run('noteTransform(notes['+idx+'])'))
  down(target);advance(25);move(target,70,200);up(target,70,200);finishAnimations();assert.equal(noteCount(),5)
 }
-assert.ok(materialSwipe.quote.angle>materialSwipe.memo.angle&&materialSwipe.memo.angle>materialSwipe.link.angle&&materialSwipe.link.angle>materialSwipe.photo.angle)
+assert.ok(materialSwipe.quote.angle>materialSwipe.link.angle&&materialSwipe.link.angle>materialSwipe.memo.angle&&materialSwipe.memo.angle>materialSwipe.photo.angle)
+assert.ok(materialSwipe.quote.angle>=4&&materialSwipe.photo.angle<.5)
+assert.ok(materialSwipe.quote.bend>1.5&&materialSwipe.photo.bend===0&&materialSwipe.link.bend===0)
+assert.ok(materialSwipe.link.offsetY<-3&&materialSwipe.photo.offsetY===0)
 assert.equal(materialSwipe.quote.distance,materialSwipe.photo.distance)
 console.log('PASS materials tilt differently during swipes without changing deletion thresholds or cancellation')
 

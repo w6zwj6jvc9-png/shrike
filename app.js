@@ -787,10 +787,11 @@ const motionEngine={
 // Each object has its own physical character. These are relative masses
 // and stiffnesses, not changes to the gesture thresholds or saved geometry.
 const materials={
- memo:{mass:1,hardness:1,press:.982,lift:1.045,lag:26,sway:1.25,flex:.75,swipeTilt:1},
- photo:{mass:1.55,hardness:1.75,press:.994,lift:1.024,lag:28,sway:.52,flex:.12,swipeTilt:.58},
- quote:{mass:.64,hardness:.62,press:.972,lift:1.056,lag:18,sway:2.65,flex:1.8,swipeTilt:1.3},
- link:{mass:.79,hardness:1.45,press:.990,lift:1.03,lag:21,sway:.80,flex:.18,swipeTilt:.75}
+ // Noticeable even during a short direct swipe, not just after release.
+ memo:{mass:1,hardness:1,press:.982,lift:1.045,lag:24,sway:2.0,flex:1.05,swipeAngle:3.4,swipeFlex:.50,swipeScale:.995,arc:0,exitAngle:7,exitRise:14,exitFlex:.7,exitScale:.98},
+ photo:{mass:2.05,hardness:2.2,press:.997,lift:1.020,lag:28,sway:.30,flex:0,swipeAngle:.65,swipeFlex:0,swipeScale:1,arc:0,exitAngle:1.6,exitRise:3,exitFlex:0,exitScale:1},
+ quote:{mass:.44,hardness:.53,press:.962,lift:1.064,lag:11,sway:5.1,flex:3.9,swipeAngle:8.3,swipeFlex:3.6,swipeScale:.976,arc:-3,exitAngle:13,exitRise:27,exitFlex:4.4,exitScale:.955},
+ link:{mass:.77,hardness:1.8,press:.993,lift:1.032,lag:18,sway:2.5,flex:0,swipeAngle:5.4,swipeFlex:0,swipeScale:1,arc:-8,exitAngle:10,exitRise:13,exitFlex:0,exitScale:.99}
 }
 function materialFor(note){return materials[note.type]||materials.memo}
 const springProfiles={
@@ -929,12 +930,12 @@ function aimPaper(p,target,profile,options={}){
   if(p.minX!=null&&p.x<p.minX){p.x=p.minX;if(p.vx<0)p.vx=0}
   // Flexible paper leans momentarily behind the moving finger; if the
   // finger pauses, lag falls to zero and it straightens while still held.
-  const lean=p.kind==='held'&&p.owner?clamp((t.x-p.x)*z/23,-1,1):0
+  const lean=p.kind==='held'&&p.owner?clamp(((t.x-p.x)+(t.y-p.y)*.44)*z/(m.lag*.75),-1,1):0
   springStep(p,'r',t.r-lean*m.sway,k*shape,d*Math.sqrt(shape),dt)
   springStep(p,'b',t.b-lean*m.flex,k*shape,d*Math.sqrt(shape),dt)
   springStep(p,'s',t.s,k*shape,d*Math.sqrt(shape),dt)
   springStep(p,'a',t.a,k,d,dt)
-  p.a=clamp(p.a,0,1);p.s=clamp(p.s,.94,1.07);p.b=clamp(p.b,-2.1,2.1)
+  p.a=clamp(p.a,0,1);p.s=clamp(p.s,.94,1.07);p.b=clamp(p.b,-4.6,4.6)
   drawPaper(p)
   if(atPaperRest(p)||(p.kind==='peel'&&p.a<.015)){
    finishPaper(p);return false
@@ -1006,17 +1007,23 @@ function followSwipe(g,p){
  const blend=1-clamp(dx/g.threshold,0,1)
  const displayed=clamp(mapped+(n.x-initial.x)*z*blend,0,g.threshold+18)
  g.displayDistance=displayed
- const angle=-Math.min(4,displayed/g.threshold*2.2)*materialFor(n).swipeTilt
+ const m=materialFor(n),progress=clamp(displayed/g.threshold,0,1.12)
+ const angle=-progress*m.swipeAngle
  paper.x=n.x-displayed/z
- paper.y=n.y+dy/z+(initial.y-n.y)*blend
+ // The rigid tag swings in a tiny arc; the thin quote flexes, while the
+ // photograph remains almost flat. Horizontal tracking and the cap stay
+ // identical, irrespective of material.
+ paper.y=n.y+(dy+m.arc*progress)/z+(initial.y-n.y)*blend
  paper.r=(n.r||0)+angle+(initial.r-(n.r||0))*blend
- paper.a=1;paper.s=(g.swipeStartScale??1)+(1-(g.swipeStartScale??1))*clamp(dx/18,0,1)
+ paper.b=clamp((initial.b||0)*blend-progress*m.swipeFlex,-4.6,4.6)
+ paper.a=1
+ paper.s=(g.swipeStartScale??1)+(1-(g.swipeStartScale??1))*clamp(dx/18,0,1)+(m.swipeScale-1)*Math.min(progress,1)
  // At the resistance limit the displayed paper has less velocity than the
  // finger. Carry that actual velocity into the release spring.
  const v=motionVelocity(g),resistance=Math.exp(-extra/18)
  paper.vx=clamp(v.x*1000*resistance,-1700,1700)/z
  paper.vy=clamp(v.y*120,-180,180)/z
- paper.b=0;paper.vr=0;paper.va=0;paper.vs=0;paper.vb=0
+ paper.vr=0;paper.va=0;paper.vs=0;paper.vb=0
  drawPaper(paper)
  g.track.style.opacity=String(clamp(displayed/18,0,1))
  g.track.classList.toggle('is-armed',dx>=g.threshold||canFlick(g))
@@ -1024,11 +1031,11 @@ function followSwipe(g,p){
 function settleSwipe(g,commit=false){
  const {card,track}=g
  if(!card||!track)return
- const p=paperFor(card),n=card.note
+ const p=paperFor(card),n=card.note,m=materialFor(n)
  const remove=commit&&forgetNote(n)
  const target=remove?{
   x:n.x-(g.displayDistance+clamp(card.offsetWidth*z*noteSize(n)*.25,46,100))/z,
-  y:n.y-14/z,r:(n.r||0)-7,a:0,s:.98
+  y:n.y-m.exitRise/z,r:(n.r||0)-m.exitAngle,a:0,s:m.exitScale,b:-m.exitFlex
  }:restingPaper(card)
  card.classList.remove('is-swiping','is-pressed')
  card.classList.add(remove?'is-deleting':'is-settling')
@@ -1154,7 +1161,7 @@ main.onpointerdown=e=>{
  gesture={
   mode:card?'press':'pan',card,start:p,pressedAt:e.timeStamp,link:e.target.closest('a'),
   changed:false,panStarted:false,
-  startPaper:paper?{x:paper.x,y:paper.y,r:paper.r,a:paper.a,s:paper.s}:null
+  startPaper:paper?{x:paper.x,y:paper.y,r:paper.r,a:paper.a,s:paper.s,b:paper.b}:null
  }
  recordMotion(gesture,p,e.timeStamp)
  if(card){
