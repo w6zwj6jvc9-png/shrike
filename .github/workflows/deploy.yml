@@ -26,14 +26,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - name: Check app and gestures
         run: |
           node --check app.js
           node --check sw.js
           node --check archive-mesh.js
           node --check inbox/worker.mjs
+          node --check inbox/board.mjs
+          node --check cloud-sync.js
           node tests/gesture-logic.cjs
           node tests/material-geometry.cjs
+          node tests/inbox-worker.cjs
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

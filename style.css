@@ -259,3 +259,19 @@ article:not(.is-meshing):not(.is-flexing){box-shadow:var(--paper-shadow),var(--l
 article.is-meshing{background:transparent!important;box-shadow:none!important}
 article.is-meshing::before,article.is-meshing::after,article.is-meshing>:not(.archive-mesh){visibility:hidden}
 article>.archive-mesh{display:block;position:absolute;z-index:4;pointer-events:none;visibility:visible}
+
+
+/* Opt-in cloud controls live in the help/settings panel, not on the board. */
+#guide #cloudSettings{display:block;width:100%;margin:12px 0;background:#d9cbb6;color:#322b23}
+#cloudDialog{width:min(430px,calc(100vw - 28px));max-height:calc(100dvh - 32px);overflow:auto}
+#cloudDialog .cloud-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#cloudDialog p{font-size:13px;line-height:1.6;margin:10px 0 14px}
+#cloudDialog label{display:block;font-size:13px;margin:12px 0 5px}
+#cloudDialog input{display:block;width:100%;box-sizing:border-box;margin:0;padding:11px;font-size:16px}
+#cloudDialog .cloud-buttons{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#cloudDialog button{min-height:42px;padding:7px 12px;border-radius:7px;background:#d9cbb6;color:#3b3025}
+#cloudDialog #cloudConnect{background:#332d26;color:#f2e7d2}
+#cloudDialog .cloud-hint{color:#6c5e50;font-size:12px}
+#cloudDialog #cloudStatus{font-size:13px;min-height:20px;color:#55422f}
+#cloudDialog details{border-top:1px solid #c4b6a3;padding-top:13px;margin-top:15px;font-size:13px}
+#cloudDialog [hidden]{display:none}

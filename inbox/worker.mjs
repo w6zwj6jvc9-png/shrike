@@ -1,6 +1,7 @@
 // Private, temporary capture queue; Shrike's board remains on the device.
 // No token or user content belongs in GitHub.
 import { DurableObject } from 'cloudflare:workers';
+import { BoardStore } from './board.mjs';
 
 const BOARD_ORIGIN = 'https://w6zwj6jvc9-png.github.io';
 const RETENTION = 7 * 86400 * 1000;
@@ -69,9 +70,12 @@ function normalize(body) {
   const title = text(body.title, 600);
   const content = text(body.text, 32_000);
   const source = httpUrl(body.source);
-  const type = body.type;
+  let direct='';
+  try{direct=httpUrl(content)}catch{}
+  const type = body.type || (body.image?'photo':body.url||direct?'link':source?'quote':'memo');
   if (type === 'photo') {
-    const image = text(body.image, MAX_IMAGE);
+    let image = text(body.image, MAX_IMAGE);
+    if(/^[A-Za-z0-9+/]+={0,2}$/.test(image))image='data:image/jpeg;base64,'+image;
     if (!/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new Error('invalid image');
     return {id, type, text: content, title, source, image};
   }
@@ -88,9 +92,11 @@ export class ShrikeInbox extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS captures (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, ts INTEGER NOT NULL, payload TEXT NOT NULL)');
     this.sql.exec('CREATE INDEX IF NOT EXISTS captures_ts ON captures(ts)');
+    this.boardStore=new BoardStore(this.sql,json,readJson);
   }
   prune(now) {
     this.sql.exec('DELETE FROM captures WHERE ts <= ?', now - RETENTION);
+    this.boardStore.prune(now,RETENTION);
   }
   async schedule() {
     const row = this.sql.exec('SELECT MIN(ts) AS oldest FROM captures').one();
@@ -105,12 +111,15 @@ export class ShrikeInbox extends DurableObject {
     const url = new URL(request.url);
     const now = Date.now();
     this.prune(now);
+    if(url.pathname==='/v1/board')return this.boardStore.board(request,url);
+    if(url.pathname.startsWith('/v1/asset/'))return this.boardStore.asset(request,url);
     if (request.method === 'POST' && url.pathname === '/v1/capture') {
       let entry;
       try { entry = normalize(await readJson(request)); }
       catch (e) { return json({ok:false,error:e.message === 'capture too large' ? 'capture_too_large' : 'invalid_capture'}, e.message === 'capture too large' ? 413 : 400); }
       this.sql.exec('INSERT OR IGNORE INTO captures(id, ts, payload) VALUES (?, ?, ?)', entry.id, now, JSON.stringify(entry));
       const row = this.sql.exec('SELECT seq FROM captures WHERE id = ?', entry.id).one();
+      this.boardStore.capture(JSON.parse(this.sql.exec('SELECT payload FROM captures WHERE id=?',entry.id).one().payload));
       await this.schedule();
       return json({ok:true,id:entry.id,seq:Number(row.seq)});
     }
@@ -132,9 +141,10 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return cors(new Response(null,{status:204}),origin);
     if (request.method === 'GET' && ['/', '/health'].includes(url.pathname)) {
-      return cors(json({ok:true,service:'shrike-inbox',configured:typeof env.INBOX_TOKEN === 'string' && env.INBOX_TOKEN.length >= 32}),origin);
+      return cors(json({ok:true,service:'shrike-inbox',protocol:2,configured:typeof env.INBOX_TOKEN === 'string' && env.INBOX_TOKEN.length >= 32}),origin);
     }
-    if (!((request.method === 'POST' && url.pathname === '/v1/capture') || (request.method === 'GET' && url.pathname === '/v1/inbox'))) {
+    if (!((request.method === 'POST' && url.pathname === '/v1/capture') || (request.method === 'GET' && url.pathname === '/v1/inbox') ||
+          (['GET','POST'].includes(request.method) && (url.pathname==='/v1/board'||url.pathname.startsWith('/v1/asset/'))))) {
       return cors(json({ok:false,error:'not_found'},404),origin);
     }
     if (typeof env.INBOX_TOKEN !== 'string' || env.INBOX_TOKEN.length < 32) return cors(json({ok:false,error:'not_configured'},503),origin);

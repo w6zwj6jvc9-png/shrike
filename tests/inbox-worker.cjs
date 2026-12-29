@@ -1,14 +1,16 @@
 const assert=require('node:assert/strict')
 const {readFileSync}=require('node:fs')
 const {DatabaseSync}=require('node:sqlite')
+const boardSource=readFileSync(require('node:path').join(__dirname,'../inbox/board.mjs'),'utf8')
+const boardUrl='data:text/javascript;base64,'+Buffer.from(boardSource).toString('base64')
 const source=readFileSync(require('node:path').join(__dirname,'../inbox/worker.mjs'),'utf8')
-  .replace("import { DurableObject } from 'cloudflare:workers';", 'class DurableObject { constructor(ctx,env){} }')
+  .replace("import { DurableObject } from 'cloudflare:workers';", 'class DurableObject { constructor(ctx,env){} }').replace("'./board.mjs'",JSON.stringify(boardUrl))
 ;(async()=>{
  const {default:worker,ShrikeInbox}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
  const db=new DatabaseSync(':memory:');let alarm=null
  const sql={exec(query,...params){
   const stmt=db.prepare(query)
-  if(/^SELECT/i.test(query)){
+  if(/^SELECT/i.test(query)||/RETURNING/i.test(query)){
    const rows=stmt.all(...params)
    return {one:()=>{assert.equal(rows.length,1);return rows[0]},toArray:()=>rows}
   }
@@ -40,5 +42,65 @@ const source=readFileSync(require('node:path').join(__dirname,'../inbox/worker.m
  assert.equal((await fetch('/v1/capture','POST',{type:'memo',text:'x'.repeat(1500001)})).status,413)
  db.prepare('UPDATE captures SET ts=?').run(Date.now()-8*86400000)
  await instance.alarm();assert.equal((await (await fetch('/v1/inbox')).json()).items.length,0)
+ const board=await (await fetch('/v1/board')).json()
+ assert.equal(board.records.length,4);assert.ok(board.records.every(x=>x.pending))
+ const record=board.records[0]
+ const placed=await (await fetch('/v1/board','POST',{id:record.id,base:record.rev,deleted:false,note:{...record.note,x:150,y:75}})).json()
+ assert.ok(placed.ok&&!placed.record.pending)
+ const conflictRes=await fetch('/v1/board','POST',{id:record.id,base:record.rev,deleted:false,note:{...record.note,x:200}})
+ assert.equal(conflictRes.status,409)
+ const gone=await (await fetch('/v1/board','POST',{id:record.id,base:placed.record.rev,deleted:true,note:null})).json()
+ assert.ok(gone.record.deleted)
+ assert.equal((await fetch('/v1/board','POST',{id:record.id,base:0,deleted:false,note:record.note})).status,409)
+ console.log('PASS persistent shared board, placement, revisions, conflict and deletion tombstone')
+ // Exercise two actual sync clients against the SQLite-backed worker.
+ const {Sync}=require('../cloud-sync.js')
+ let ids=0
+ const send=async(config,path,method='GET',body)=>{
+  const res=await fetch(path,method,body),data=await res.json()
+  if(res.status===409&&data.error==='conflict')return data
+  if(!res.ok||!data.ok){const e=new Error(data.error);e.code=res.status;throw e}
+  return data
+ }
+ function device(initial=[],fresh=false,saved=null){
+  let notes=initial,online=true,busy=false,c=null
+  const a={notes:()=>notes,clearDemo:()=>{notes=[]},busy:()=>busy,online:()=>online,status(){},persist:async()=>{c.localPersist();return true},
+   apply(n,id,place){const i=notes.findIndex(x=>x.id===id);if(!n){if(i>=0)notes.splice(i,1);return}if(place){n.x=100+notes.length*50;n.y=200}if(i>=0)notes[i]=n;else notes.push(n)}}
+  c=new Sync(a,{auto:false,uid:()=>('n_test_'+(++ids)),send})
+  c.init(saved,fresh);return {c,notes:()=>notes,online:v=>{online=v},busy:v=>{busy=v}}
+ }
+ const local={type:'memo',text:'既存のメモ',x:22,y:55,r:0}
+ const a=device([local]),b=device([{type:'memo',text:'demo',x:0,y:0}],true)
+ await a.c.connect('https://shrike-inbox.test.workers.dev',token);await a.c.run()
+ await b.c.connect('https://shrike-inbox.test.workers.dev',token);await b.c.run()
+ assert.ok(!b.notes().some(n=>n.text==='demo'))
+ assert.equal(b.notes().find(n=>n.id===local.id).text,'既存のメモ')
+ assert.ok(b.notes().some(n=>n.type==='photo')) // Received through original share API.
+ const bCard=b.notes().find(n=>n.id===local.id)
+ bCard.x=180;bCard.text='iPadから編集';b.c.localPersist();await b.c.run();await a.c.run()
+ assert.equal(a.notes().find(n=>n.id===local.id).text,'iPadから編集')
+ assert.equal(a.notes().find(n=>n.id===local.id).x,180)
+ const aCard=a.notes().find(n=>n.id===local.id)
+ a.online(false);aCard.text='オフラインで編集';a.c.localPersist();await a.c.run()
+ assert.equal(a.c.pendingCount,1)
+ a.online(true);await a.c.run();await b.c.run()
+ assert.equal(b.notes().find(n=>n.id===local.id).text,'オフラインで編集')
+ a.notes().find(n=>n.id===local.id).text='端末Aの変更';b.notes().find(n=>n.id===local.id).text='端末Bの変更';a.c.localPersist();b.c.localPersist()
+ await a.c.run();await b.c.run();await b.c.run();await a.c.run()
+ assert.ok(a.notes().some(n=>n.text==='端末Aの変更'));assert.ok(a.notes().some(n=>n.text==='端末Bの変更'))
+ const old=a.notes().find(n=>n.id===local.id);a.notes().splice(a.notes().indexOf(old),1);a.c.localPersist();await a.c.run();await b.c.run();assert.ok(!b.notes().some(n=>n.id===local.id))
+ a.notes().push(old);a.c.localPersist();await a.c.run();await b.c.run();assert.ok(b.notes().some(n=>n.id===local.id))
+ // Big images are segmented and downloaded without compression.
+ const dataURL='data:image/jpeg;base64,'+'A'.repeat(1200000)
+ const photo={type:'photo',text:'大きな画像',extra:dataURL,x:5,y:5,r:0}
+ a.notes().push(photo);a.c.localPersist();await a.c.run();await b.c.run()
+ assert.equal(b.notes().find(n=>n.id===photo.id).extra,dataURL)
+ console.log('PASS two devices: first merge, demo handling, share capture, editing, offline retry, conflicts, deletion/undo and original large-image bytes')
+ let inferred=await (await fetch('/v1/capture','POST',{text:'https://example.net/'})).json();assert.ok(inferred.ok)
+ inferred=await (await fetch('/v1/capture','POST',{text:'選択した文章',source:'https://example.net/'})).json();assert.ok(inferred.ok)
+ inferred=await (await fetch('/v1/capture','POST',{image:'AAAA'})).json();assert.ok(inferred.ok)
+ await b.c.run();assert.ok(b.notes().some(n=>n.type==='link'&&n.text==='https://example.net/'))
+ assert.ok(b.notes().some(n=>n.type==='quote'&&n.text==='選択した文章'))
+ console.log('PASS share shortcut may send text/URL/source or JPEG base64 without selecting a card type')
  console.log('PASS private inbox authentication, CORS, text/quote/URL/image capture, idempotency, pagination, body limit and expiry')
 })().catch(e=>{console.error(e);process.exitCode=1})

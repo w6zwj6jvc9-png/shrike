@@ -40,7 +40,8 @@ const samples=[
  ['link',331,309,-3,'https://www.muji.com/jp/ja/','無印良品'],
  ['memo',650,280,4,'買いものリスト\n・コーヒー豆\n・オーツミルク\n・はちみつ']
 ].map(([type,x,y,r,text,extra],i)=>({type,x,y,r,text,extra,pin:['#bc5036','#426654','#b67927','#44636a','#bf5237','#53715d'][i],color:i===5?'peach':''}))
-let notes=[],deleted=[],db,X=0,Y=0,z=1,boardReady=false
+let notes=[],deleted=[],db,X=0,Y=0,z=1,boardReady=false,cloudSync=null
+const syncDialog=document.querySelector('#cloudDialog')
 const request=indexedDB.open('shrike:'+new URL('.',location.href).pathname,1)
 request.onupgradeneeded=()=>request.result.createObjectStore('boards')
 function failed(){statusText.textContent='保存できません'}
@@ -76,16 +77,22 @@ request.onsuccess=()=>{
   }
   transform()
   boardReady=true
+  cloudSync?.init(read.result?.cloud,!read.result)
   persist()
  }
 }
 function persist(message="✓ 保存済み"){
- if(!db)return failed()
+ if(!db){failed();return Promise.resolve(false)}
+ cloudSync?.localPersist()
  statusText.textContent='保存中…'
  const tx=db.transaction('boards','readwrite')
- tx.objectStore('boards').put({notes,X,Y,z,w:main.clientWidth,h:main.clientHeight},1)
- tx.oncomplete=()=>statusText.textContent=typeof message==='string'?message:'✓ 保存済み'
- tx.onabort=failed
+ const state={notes,X,Y,z,w:main.clientWidth,h:main.clientHeight}
+ if(cloudSync?.started)state.cloud=cloudSync.state
+ tx.objectStore('boards').put(state,1)
+ return new Promise(resolve=>{
+  tx.oncomplete=()=>{statusText.textContent=cloudSync?.state.enabled?cloudSync.info():typeof message==='string'?message:'✓ 保存済み';resolve(true)}
+  tx.onabort=()=>{failed();resolve(false)}
+ })
 }
 const MIN_CARD_SIZE=.55,MAX_CARD_SIZE=2.25
 function noteSize(n){const v=Number(n.size);return Number.isFinite(v)&&v>0?Math.max(MIN_CARD_SIZE,Math.min(MAX_CARD_SIZE,v)):1}
@@ -496,7 +503,7 @@ captureDialog.querySelector('form').onsubmit=async e=>{
  if(await importCapture({text:captureText.value},swatchSpot()))captureDialog.close()
 }
 document.onpaste=async e=>{
- if(guide.open)return
+ if(guide.open||syncDialog?.open)return
  const content=transferContent(e.clipboardData)
  if(editor.open){
   // Editing an existing card retains native text paste.
@@ -1415,5 +1422,61 @@ main.onwheel=e=>{
  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?main.clientHeight:1)
  zoom(Math.exp(-delta*.002),e.clientX-rect.left,e.clientY-rect.top)
  clearTimeout(timer);timer=setTimeout(persist,200)
+}
+// Cloud synchronization is opt-in and does not alter gesture recognition.
+if(window.ShrikeCloud&&syncDialog){
+ const $=id=>document.getElementById(id)
+ const status=$('cloudStatus'),urlField=$('cloudUrl'),tokenField=$('cloudKey'),connect=$('cloudConnect'),pause=$('cloudPause')
+ const showStatus=message=>{statusText.textContent=message;status.textContent=message;pause.hidden=!cloudSync?.state.enabled}
+ cloudSync=new window.ShrikeCloud.Sync({
+  notes:()=>notes,
+  clearDemo:()=>{notes=[];deleted=[];render()},
+  busy:()=>!boardReady||!!gesture||!!coastFrame||editor.open||captureDialog.open||!!motionEngine.jobs.size,
+  online:()=>navigator.onLine!==false,
+  persist:()=>persist(),
+  status:showStatus,
+  apply:(n,id,place)=>{
+   const old=notes.find(v=>v.id===id)
+   if(!n){if(old)notes.splice(notes.indexOf(old),1);render();return}
+   let result=n
+   if(old){for(const key of Object.keys(old))delete old[key];Object.assign(old,n);result=old}
+   else notes.push(n)
+   if(place){
+    const spot=swatchSpot()
+    result.x=spot.x-130;result.y=spot.y-30;result.r=tilt(notes.length-1,result.type)
+   }
+   render()
+   if(place){
+    const cards=[...board.querySelectorAll('article:not(.is-deleting)')]
+    const card=cards.find(c=>c.note===result)
+    if(card)placeCard(card,cards.filter(c=>c!==card).map(cardBounds),swatchSpot())
+   }
+  }
+ })
+ $('cloudSettings').onclick=()=>{
+  guide.close();const config=cloudSync.state.config
+  if(config){urlField.value=config.url;tokenField.value=config.token}
+  status.textContent=cloudSync.info();pause.hidden=!cloudSync.state.enabled;syncDialog.showModal()
+ }
+ $('cloudClose').onclick=()=>syncDialog.close()
+ $('cloudGenerate').onclick=()=>{
+  if(!tokenField.value||confirm('新しい接続キーを作成しますか？ Cloudflare側の設定も変更が必要です。')){
+   tokenField.value=window.ShrikeCloud.token();status.textContent='このキーをCloudflareの INBOX_TOKEN に設定してください'
+  }
+ }
+ $('cloudCopy').onclick=async()=>{try{await navigator.clipboard.writeText(tokenField.value);status.textContent='接続キーをコピーしました'}catch{tokenField.focus();tokenField.select();status.textContent='選択した接続キーをコピーしてください'}}
+ $('cloudCopyEndpoint').onclick=async()=>{try{const endpoint=window.ShrikeCloud.endpoint(urlField.value)+'/v1/capture';await navigator.clipboard.writeText(endpoint);status.textContent='共有用URLをコピーしました'}catch{status.textContent='公開URLを確認してください'}}
+ connect.onclick=async()=>{
+  if(!boardReady)return
+  connect.disabled=true;status.textContent='接続確認中…'
+  try{await cloudSync.connect(urlField.value,tokenField.value);status.textContent='接続しました';pause.hidden=false}
+  catch(e){status.textContent=e.code===401?'Cloudflareの接続キーと一致しません':e.message||'接続に失敗しました'}
+  finally{connect.disabled=false}
+ }
+ pause.onclick=()=>{cloudSync.pause();status.textContent='同期を停止しました。端末のメモは残ります。'}
+ $('cloudRefresh').onclick=()=>{if(cloudSync.state.enabled)cloudSync.schedule(0);else status.textContent='先に接続してください'}
+ window.addEventListener('online',()=>cloudSync.schedule(0))
+ window.addEventListener('focus',()=>cloudSync.schedule(0))
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)cloudSync.schedule(0)})
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
