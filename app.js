@@ -210,9 +210,10 @@ function zoom(f,x=main.clientWidth/2,y=main.clientHeight/2){
  z=next
  transform()
 }
-plus.onclick=()=>{zoom(1.25);persist()}
-minus.onclick=()=>{zoom(.8);persist()}
+plus.onclick=()=>{stopBoardGlide();zoom(1.25);persist()}
+minus.onclick=()=>{stopBoardGlide();zoom(.8);persist()}
 scale.onclick=()=>{
+ stopBoardGlide()
  if(!notes.length){X=Y=0;z=1}
  else{
   const els=[...board.querySelectorAll('article:not(.is-deleting)')]
@@ -231,18 +232,80 @@ scale.onclick=()=>{
 const points=new Map()
 const HOLD_MS=150, TAP_RELEASE_MS=260, DRAG_SLOP=3, SLOP=8
 const reducedMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches
-let gesture=null,holdTimer=0
+let gesture=null,holdTimer=0,coastFrame=null
 const clamp=(value,min,max)=>Math.max(min,Math.min(max,value))
 function clearHold(){
  clearTimeout(holdTimer)
  holdTimer=0
 }
 function point(e){return {x:e.clientX,y:e.clientY}}
+function recordMotion(g,p,t){
+ if(!Number.isFinite(t))return
+ const a=g.motion||(g.motion=[])
+ const previous=a.at(-1)
+ if(previous&&t<previous.t)return
+ if(!previous||Math.hypot(p.x-previous.x,p.y-previous.y)>=.5)g.lastMotionAt=t
+ a.push({...p,t})
+ while(a.length>1&&t-a[0].t>95)a.shift()
+ if(a.length>12)a.shift()
+}
+function motionVelocity(g){
+ const a=g.motion
+ if(!a||a.length<2)return {x:0,y:0}
+ const first=a[0],last=a.at(-1),dt=last.t-first.t
+ if(dt<8||last.t-g.lastMotionAt>65)return {x:0,y:0}
+ return {x:(last.x-first.x)/dt,y:(last.y-first.y)/dt}
+}
+// Coasting is deliberately short and bounded. Touching the board, tapping
+// a zoom control or starting another gesture stops it immediately.
+function stopBoardGlide(save=true){
+ if(coastFrame===null)return
+ cancelAnimationFrame(coastFrame)
+ coastFrame=null
+ if(save)persist()
+}
+function startBoardGlide(g){
+ if(reducedMotion())return
+ let {x:vx,y:vy}=motionVelocity(g)
+ const initial=Math.hypot(vx,vy)
+ if(initial<.22)return
+ const speedFactor=Math.min(1,1.65/initial)
+ vx*=speedFactor;vy*=speedFactor
+ const limit=clamp(Math.min(main.clientWidth,main.clientHeight)*.24,70,150)
+ let last=null,first=null,traveled=0
+ const frame=t=>{
+  if(last===null){
+   last=first=t
+   coastFrame=requestAnimationFrame(frame)
+   return
+  }
+  const elapsed=t-last
+  last=t
+  // Do not jump ahead if rendering is stalled or the tab is suspended.
+  if(elapsed>100){coastFrame=null;persist();return}
+  const dt=clamp(elapsed,0,32),decay=Math.exp(-dt/95)
+  const dx=vx*95*(1-decay),dy=vy*95*(1-decay)
+  const distance=Math.hypot(dx,dy)
+  const amount=distance?Math.min(1,(limit-traveled)/distance):0
+  X+=dx*amount;Y+=dy*amount;traveled+=distance*amount
+  transform()
+  vx*=decay;vy*=decay
+  if(Math.hypot(vx,vy)<.07||traveled>=limit-.01||t-first>=285){
+   coastFrame=null;persist();return
+  }
+  coastFrame=requestAnimationFrame(frame)
+ }
+ stopBoardGlide(false)
+ coastFrame=requestAnimationFrame(frame)
+}
+window.addEventListener?.('pagehide',()=>stopBoardGlide())
+document.addEventListener?.('visibilitychange',()=>{if(document.hidden)stopBoardGlide()})
 function pair(){
  const [a,b]=points.values(),rect=main.getBoundingClientRect()
  return [(a.x+b.x)/2-rect.left,(a.y+b.y)/2-rect.top,Math.hypot(a.x-b.x,a.y-b.y)||1]
 }
 function clearSettle(card){
+ if(card._land){card._land.cancel();card._land=null}
  const previous=card._settle
  if(!previous)return
  card._settle=null
@@ -268,10 +331,18 @@ function makeTrack(g){
  g.track=track
  g.threshold=swipeThreshold(card)
 }
+function canFlick(g){
+ const {x:vx,y:vy}=motionVelocity(g)
+ // A light, decisive left flick can remove a note, but not a tiny nudge
+ // or a gesture that's already moved back toward its resting position.
+ return g.distance>=Math.max(30,g.threshold*.58)&&
+  g.distance>=(g.maxDistance||0)-6&&-vx>=.72&&-vx>Math.abs(vy)*1.4
+}
 function followSwipe(g,p){
  const dx=Math.max(0,g.start.x-p.x)
  const dy=clamp((p.y-g.start.y)*.12,-16,16)
  g.distance=dx
+ g.maxDistance=Math.max(g.maxDistance||0,dx)
  // Follow the finger exactly until the delete threshold, then add a
  // soft stop. The paper cannot be pulled more than 18 screen px past it.
  const extra=Math.max(0,dx-g.threshold)
@@ -281,7 +352,7 @@ function followSwipe(g,p){
  const angle=-Math.min(4,displayed/g.threshold*2.2)
  g.card.style.transform=noteTransform(g.card.note,-displayed/z,dy/z,angle)
  g.track.style.opacity=String(clamp(displayed/18,0,1))
- g.track.classList.toggle('is-armed',progress>=1)
+ g.track.classList.toggle('is-armed',progress>=1||canFlick(g))
 }
 function settleSwipe(g,commit=false){
  const {card,track}=g
@@ -304,7 +375,7 @@ function settleSwipe(g,commit=false){
   finish()
   return
  }
- const duration=remove?190:240
+ const duration=remove?175:240
  const animation=card.animate(
   [{transform:from,opacity:1},{transform:to,opacity:remove?0:1}],
   {duration,easing:remove?'cubic-bezier(.22,.72,.35,1)':'cubic-bezier(.22,1.12,.36,1)'}
@@ -322,7 +393,48 @@ function lift(g){
  if(gesture!==g||g.mode!=='press'||points.size!==1)return
  g.mode='hold'
  g.holdOrigin=[...points.values()][0]
+ g.visualX=g.card.note.x;g.visualY=g.card.note.y
  g.card.classList.add('is-lifted')
+}
+// Keep the intended note coordinates exact. Only the visible paper follows
+// a lightly damped path, with a strict cap on the lag.
+function paintHeld(g){
+ if(reducedMotion()){
+  const n=g.card.note
+  g.visualX=n.x;g.visualY=n.y;position(g.card,n);return
+ }
+ if(g.dragFrame!=null)return
+ const frame=t=>{
+  g.dragFrame=null
+  const n=g.card.note,dt=g.lastDragFrame==null?16:clamp(t-g.lastDragFrame,1,32)
+  g.lastDragFrame=t
+  const mix=1-Math.exp(-dt/32)
+  g.visualX+=(n.x-g.visualX)*mix;g.visualY+=(n.y-g.visualY)*mix
+  const dx=n.x-g.visualX,dy=n.y-g.visualY,lag=Math.hypot(dx,dy)*z
+  if(lag>28){
+   const factor=28/lag
+   g.visualX=n.x-dx*factor;g.visualY=n.y-dy*factor
+  }
+  if(Math.hypot(n.x-g.visualX,n.y-g.visualY)*z<.5){
+   g.visualX=n.x;g.visualY=n.y;position(g.card,n);g.lastDragFrame=null;return
+  }
+  g.card.style.transform=noteTransform(n,g.visualX-n.x,g.visualY-n.y)
+  g.dragFrame=requestAnimationFrame(frame)
+ }
+ g.dragFrame=requestAnimationFrame(frame)
+}
+function finishHeld(g,animate=true){
+ if(g.dragFrame!=null)cancelAnimationFrame(g.dragFrame)
+ g.dragFrame=null
+ const card=g.card,from=card.style.transform
+ position(card,card.note)
+ const to=card.style.transform
+ card.classList.remove('is-lifted')
+ if(animate&&g.changed&&!reducedMotion()&&from!==to&&typeof card.animate==='function'){
+  const a=card.animate([{transform:from},{transform:to}],{duration:105,easing:'cubic-bezier(.2,.8,.25,1)'})
+  card._land=a
+  a.onfinish=()=>{if(card._land===a)card._land=null}
+ }
 }
 function moveHeld(g,p,prev){
  // The shorter hold should not turn normal finger tremor into a drag.
@@ -335,8 +447,8 @@ function moveHeld(g,p,prev){
   notes.splice(notes.indexOf(n),1);notes.push(n);board.append(g.card)
  }
  n.x+=dx/z;n.y+=dy/z
- position(g.card,n)
  g.changed=true
+ paintHeld(g)
 }
 function tapCard(g){
  if(g.link)g.link.click()
@@ -346,18 +458,20 @@ function clearCardGesture(g){
  if(!g)return
  clearHold()
  if(g.mode==='swipe')settleSwipe(g,false)
- if(g.mode==='hold')g.card.classList.remove('is-lifted')
+ if(g.mode==='hold')finishHeld(g,false)
  if(g.changed)persist()
 }
 function startPinch(){
  clearCardGesture(gesture)
- gesture={mode:'pinch',changed:false}
+ const [x,y,d]=pair()
+ gesture={mode:'pinch',changed:false,pinch:{x,y,d}}
 }
 main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
  if(e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ stopBoardGlide()
  const p=point(e)
  try{main.setPointerCapture(e.pointerId)}catch{}
  points.set(e.pointerId,p)
@@ -368,6 +482,7 @@ main.onpointerdown=e=>{
   mode:card?'press':'pan',card,start:p,pressedAt:e.timeStamp,link:e.target.closest('a'),
   changed:false,panStarted:false
  }
+ recordMotion(gesture,p,e.timeStamp)
  if(card){
   const g=gesture
   holdTimer=setTimeout(()=>lift(g),HOLD_MS)
@@ -379,15 +494,22 @@ main.onpointermove=e=>{
  const p=point(e)
  const g=gesture
  if(points.size===2){
-  const [x,y,d]=pair()
   points.set(e.pointerId,p)
   const [a,b,r]=pair()
-  X+=a-x;Y+=b-y;zoom(r/d,a,b)
-  g.changed=true
+  const prevPinch=g.pinch
+  const dx=a-prevPinch.x,dy=b-prevPinch.y
+  // Accumulate tiny changes rather than reacting to every pixel of tremor.
+  const pan=Math.hypot(dx,dy)>=2.5
+  if(pan){X+=dx;Y+=dy;prevPinch.x=a;prevPinch.y=b}
+  const scaleChange=Math.abs(r-prevPinch.d)>=Math.max(3,prevPinch.d*.012)
+  if(scaleChange){
+   zoom(Math.pow(r/prevPinch.d,.92),a,b);prevPinch.d=r
+  }else if(pan)transform()
+  if(pan||scaleChange)g.changed=true
   return
  }
  points.set(e.pointerId,p)
- const dx=p.x-prev.x,dy=p.y-prev.y
+ recordMotion(g,p,e.timeStamp)
  const totalX=p.x-g.start.x,totalY=p.y-g.start.y
  const distance=Math.hypot(totalX,totalY)
  if(g.mode==='press'){
@@ -407,12 +529,20 @@ main.onpointermove=e=>{
  }else if(g.mode==='hold'){
   moveHeld(g,p,prev)
  }else if(g.mode==='pan'){
-  if(!g.panStarted){
-   if(distance<4)return
-   X+=totalX;Y+=totalY;g.panStarted=true
-  }else{X+=dx;Y+=dy}
-  transform();g.changed=true
+  movePan(g,p,prev)
  }
+}
+function movePan(g,p,prev){
+ const dx=p.x-g.start.x,dy=p.y-g.start.y
+ if(!g.panStarted){
+  if(Math.hypot(dx,dy)<6)return
+  X+=dx;Y+=dy;g.panStarted=true
+ }else{
+  const mx=p.x-prev.x,my=p.y-prev.y
+  if(!mx&&!my)return
+  X+=mx;Y+=my
+ }
+ transform();g.changed=true
 }
 function endPointer(e,cancelled){
  if(!points.has(e.pointerId))return
@@ -423,18 +553,21 @@ function endPointer(e,cancelled){
  if(g.mode==='pinch'){
   if(g.changed)persist()
   if(points.size){
-   gesture={mode:'pan',start:[...points.values()][0],changed:false,panStarted:false}
+   const start=[...points.values()][0]
+   gesture={mode:'pan',start,changed:false,panStarted:false}
+   recordMotion(gesture,start,e.timeStamp)
   }else gesture=null
   return
  }
  gesture=null
+ if(!cancelled)recordMotion(g,point(e),e.timeStamp)
  if(g.mode==='swipe'){
   // Update the release position as browsers may coalesce the last move.
   if(!cancelled)followSwipe(g,point(e))
-  settleSwipe(g,!cancelled&&g.distance>=g.threshold)
+  settleSwipe(g,!cancelled&&(g.distance>=g.threshold||canFlick(g)))
  }else if(g.mode==='hold'){
   if(!cancelled)moveHeld(g,point(e),last)
-  g.card.classList.remove('is-lifted')
+  finishHeld(g,!cancelled)
   if(g.changed)persist()
   else if(!cancelled&&e.timeStamp-g.pressedAt<TAP_RELEASE_MS){
    // An ordinary, slightly slower tap can cross the quick lift threshold.
@@ -448,12 +581,15 @@ function endPointer(e,cancelled){
    if(dx<0&&-dx>Math.abs(dy)*1.12){
     makeTrack(g)
     followSwipe(g,p)
-    settleSwipe(g,g.distance>=g.threshold)
+    settleSwipe(g,g.distance>=g.threshold||canFlick(g))
    }
    return
   }
   // A tap on the existing URL itself retains its original navigation action.
   tapCard(g)
+ }else if(g.mode==='pan'){
+  if(!cancelled)movePan(g,point(e),last)
+  if(g.changed){persist();if(!cancelled)startBoardGlide(g)}
  }else if(g.changed)persist()
 }
 main.onpointerup=e=>endPointer(e,false)
@@ -462,6 +598,7 @@ main.onlostpointercapture=e=>endPointer(e,true)
 let timer
 main.onwheel=e=>{
  e.preventDefault()
+ stopBoardGlide()
  zoom(Math.exp(-e.deltaY*.002),e.x,e.y-main.offsetTop)
  clearTimeout(timer);timer=setTimeout(persist,200)
 }

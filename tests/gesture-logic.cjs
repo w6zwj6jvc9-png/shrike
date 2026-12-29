@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict')
 const js=fs.readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8')
-const animations=[],timers=new Map();let clock=0,nextTimer=1,saved
+const animations=[],timers=new Map();let clock=0,nextTimer=1,saved,reduced=false
 function later(fn,ms){const id=nextTimer++;timers.set(id,{fn,time:clock+ms});return id}
 function advance(ms){clock+=ms;for(const [id,t] of [...timers])if(t.time<=clock){timers.delete(id);t.fn()}}
 function finishAnimations(){for(const a of animations.splice(0))if(!a.cancelled)a.onfinish?.()}
@@ -30,12 +30,12 @@ const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='edi
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
 const document={querySelector:q=>({main,textarea:area,nav})[q],createElement:t=>new El(t)}
 main.append(elements.board)
-const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:false})},setTimeout:later,clearTimeout:id=>timers.delete(id),console,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
+const context=vm.createContext({...elements,document,location:{href:'https://local.test/shrike/'},navigator:{},URL,innerWidth:390,indexedDB:{open:()=>({})},window:{matchMedia:()=>({matches:reduced})},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
 vm.runInContext(js,context)
 const run=s=>vm.runInContext(s,context)
 const init=(zoom=1)=>{
-  timers.clear();animations.length=0;elements.editor.close()
-  run("gesture=null;points.clear();notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+  timers.clear();animations.length=0;elements.editor.close();reduced=false
+  run("stopBoardGlide(false);gesture=null;points.clear();notes=samples.slice(0,4).map(n=>({...n}));deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
@@ -85,3 +85,30 @@ init();c=card(0);const initialY=c.note.y;down(c);advance(151);up(c,200,223);asse
 console.log('PASS quick hold can move even if last movement is coalesced into release')
 init();c=card(0);down(c);advance(145);move(c,95,200);up(c,95,200);finishAnimations();assert.equal(noteCount(),3);
 console.log('PASS quick left swipe before lift still deletes')
+
+function frames(n){for(let i=0;i<n;i++)advance(16)}
+init();down(main);advance(16);move(main,165,200);advance(16);move(main,130,200);advance(5);up(main,130,200);
+const releasedX=run('X');assert.equal(releasedX,-70);frames(24);assert.ok(run('X')<releasedX-10);assert.ok(releasedX-run('X')<=94);assert.equal(run('coastFrame'),null);assert.equal(saved.X,run('X'));
+console.log('PASS pan coasts briefly, stays bounded and saves its final position')
+init();down(main);advance(16);move(main,165,200);advance(16);move(main,130,200);up(main,130,200);frames(3);
+down(main,210,200);const stoppedX=run('X');frames(12);assert.equal(run('X'),stoppedX);assert.equal(run('coastFrame'),null);up(main,210,200);
+console.log('PASS touching the board stops inertia immediately')
+init();down(main);advance(16);move(main,140,200);advance(85);up(main,140,200);const pausedX=run('X');frames(20);assert.equal(run('X'),pausedX);
+console.log('PASS a paused pan does not coast')
+init();c=card(0);const startNoteX=c.note.x,baseTransform=c.style.transform;down(c);advance(150);move(c,260,200);
+assert.equal(c.note.x,startNoteX+60);assert.equal(c.style.transform,baseTransform);advance(16);
+assert.notEqual(c.style.transform,baseTransform);assert.notEqual(c.style.transform,run('noteTransform(notes.at(-1))'));assert.ok(run('Math.hypot(gesture.card.note.x-gesture.visualX,gesture.card.note.y-gesture.visualY)*z<=28.0001'));
+up(c,260,200);assert.equal(c.style.transform,run('noteTransform(notes.at(-1))'));assert.equal(saved.notes.at(-1).x,startNoteX+60);finishAnimations();
+console.log('PASS drag has limited visual lag and lands at the exact intended coordinate')
+init();c=card(0);down(c);advance(45);move(c,145,200);assert.ok(track().classList.contains('is-armed'));advance(5);up(c,145,200);finishAnimations();assert.equal(noteCount(),3);
+console.log('PASS a decisive flick shorter than the full distance deletes')
+init();c=card(0);down(c);advance(120);move(c,145,200);advance(85);up(c,145,200);finishAnimations();assert.equal(noteCount(),4);
+console.log('PASS slow short swipe still cancels')
+init();c=card(0);down(c);advance(30);move(c,128,200);assert.ok(track().classList.contains('is-armed'));advance(8);move(c,155,200);assert.ok(!track().classList.contains('is-armed'));up(c,155,200);finishAnimations();assert.equal(noteCount(),4);
+console.log('PASS reversing a fast swipe cancels flick deletion')
+init();c=card(0);down(c);advance(12);move(c,174,200);up(c,174,200);finishAnimations();assert.equal(noteCount(),4);
+console.log('PASS a tiny fast nudge never deletes')
+init();down(main,100,200,1);down(main,200,200,2);move(main,201,200,2);assert.equal(run('z'),1);assert.equal(run('X'),0);move(main,225,200,2);assert.ok(run('z')>1&&run('z')<1.25);up(main,225,200,2);up(main,100,200,1);
+console.log('PASS pinch filters tiny movement while larger zoom remains responsive')
+init();reduced=true;down(main);advance(16);move(main,150,200);up(main,150,200);frames(20);assert.equal(run('X'),-50);assert.equal(run('coastFrame'),null);
+console.log('PASS reduced motion disables inertia')
