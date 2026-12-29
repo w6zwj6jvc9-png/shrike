@@ -244,6 +244,47 @@ run('edit(notes.at(-1))');elements.memoHeading.checked=true;elements.editor.form
 run('edit(notes.at(-1))');elements.switchTextType.click();assert.equal(elements.memoHeadingRow.hidden,true);elements.switchTextType.click();assert.equal(elements.memoHeadingRow.hidden,false);assert.equal(elements.memoHeading.checked,true);elements.cancel.click()
 run('edit(notes[2])');assert.equal(elements.memoHeadingRow.hidden,true);assert.equal(elements.memoHeading.checked,false);elements.cancel.click();console.log('PASS heading switch only appears for memos and survives a draft type round trip')
 
+
+// Check actual motion, not merely configuration values.
+const materialMotion={}
+for(const idx of [0,1,2,4]){
+ init();run('notes=samples.map(n=>({...n}));render()')
+ const target=card(idx),type=target.note.type,originalX=target.note.x,originalR=target.note.r
+ down(target);advance(16)
+ const pressed=target._paper.s
+ advance(134);frames(5)
+ const lifted=target._paper.s
+ move(target,222,200);advance(16)
+ const lag=target.note.x-target._paper.x
+ const bend=Math.abs(target._paper.b)
+ const tilt=Math.abs(target._paper.r-originalR)
+ assert.ok(lag<=28.0001);assert.ok(Number.isFinite(bend)&&Number.isFinite(tilt))
+ frames(30)
+ assert.ok(Math.abs(target._paper.b)<.09);assert.ok(Math.abs(target._paper.r-originalR)<.1)
+ up(target,222,200);finishAnimations()
+ assert.equal(target.note.x,originalX+22);assert.equal(target.style.transform,run('noteTransform(notes.at(-1))'))
+ assert.equal(run('motionEngine.jobs.size'),0)
+ materialMotion[type]={pressed,lifted,lag,bend,tilt}
+}
+assert.ok(materialMotion.photo.lag>materialMotion.memo.lag&&materialMotion.memo.lag>materialMotion.quote.lag)
+assert.ok(materialMotion.quote.pressed<materialMotion.memo.pressed&&materialMotion.memo.pressed<materialMotion.link.pressed&&materialMotion.link.pressed<materialMotion.photo.pressed)
+assert.ok(materialMotion.quote.bend>materialMotion.memo.bend&&materialMotion.memo.bend>materialMotion.photo.bend)
+assert.ok(materialMotion.quote.tilt>materialMotion.photo.tilt)
+console.log('PASS different card masses and stiffnesses create measurable drag lag, deformation and settling; no saved distortion')
+const materialSwipe={}
+for(const idx of [0,1,2,4]){
+ init();run('notes=samples.map(n=>({...n}));render()')
+ const target=card(idx),originalR=target.note.r
+ down(target);advance(140);move(target,150,200)
+ materialSwipe[target.note.type]={angle:Math.abs(target._paper.r-originalR),distance:run('gesture.displayDistance'),threshold:run('gesture.threshold')}
+ advance(90);up(target,150,200);finishAnimations();assert.equal(noteCount(),6)
+ assert.equal(target.style.transform,run('noteTransform(notes['+idx+'])'))
+ down(target);advance(25);move(target,70,200);up(target,70,200);finishAnimations();assert.equal(noteCount(),5)
+}
+assert.ok(materialSwipe.quote.angle>materialSwipe.memo.angle&&materialSwipe.memo.angle>materialSwipe.link.angle&&materialSwipe.link.angle>materialSwipe.photo.angle)
+assert.equal(materialSwipe.quote.distance,materialSwipe.photo.distance)
+console.log('PASS materials tilt differently during swipes without changing deletion thresholds or cancellation')
+
 ;(async()=>{
  init();let prevented=false
  await main.ondrop({dataTransfer:{types:['text/plain'],files:[],getData:t=>t==='text/plain'?'https://example.test/page':''},clientX:200,clientY:240,preventDefault(){prevented=true}})

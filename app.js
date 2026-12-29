@@ -784,6 +784,15 @@ const motionEngine={
   }else this.last=null
  }
 }
+// Each object has its own physical character. These are relative masses
+// and stiffnesses, not changes to the gesture thresholds or saved geometry.
+const materials={
+ memo:{mass:1,hardness:1,press:.982,lift:1.045,lag:26,sway:1.25,flex:.75,swipeTilt:1},
+ photo:{mass:1.55,hardness:1.75,press:.994,lift:1.024,lag:28,sway:.52,flex:.12,swipeTilt:.58},
+ quote:{mass:.64,hardness:.62,press:.972,lift:1.056,lag:18,sway:2.65,flex:1.8,swipeTilt:1.3},
+ link:{mass:.79,hardness:1.45,press:.990,lift:1.03,lag:21,sway:.80,flex:.18,swipeTilt:.75}
+}
+function materialFor(note){return materials[note.type]||materials.memo}
 const springProfiles={
  press:{k:1900,d:80},
  held:{k:1260,d:64}, // light paper under the finger
@@ -868,27 +877,29 @@ function pair(){
 function paperFor(card){
  if(!card._paper){
   const n=card.note
-  card._paper={card,x:n.x,y:n.y,r:n.r||0,a:1,s:1,vx:0,vy:0,vr:0,va:0,vs:0,job:null,kind:'static'}
+  card._paper={card,x:n.x,y:n.y,r:n.r||0,a:1,s:1,b:0,vx:0,vy:0,vr:0,va:0,vs:0,vb:0,job:null,kind:'static'}
  }
  return card._paper
 }
 function restingPaper(card){
  const n=card.note
- return {x:n.x,y:n.y,r:n.r||0,a:1,s:1}
+ return {x:n.x,y:n.y,r:n.r||0,a:1,s:1,b:0}
 }
 function drawPaper(p){
  const {card}=p,n=card.note
- card.style.transform=noteTransform(n,p.x-n.x,p.y-n.y,p.r-(n.r||0),p.s)
+ // A very slight transient shear suggests a flexible sheet; the printed
+ // note always finishes with its unchanged real layout and rotation.
+ card.style.transform=noteTransform(n,p.x-n.x,p.y-n.y,p.r-(n.r||0),p.s)+(Math.abs(p.b)>.04?' skewX('+p.b+'deg)':'')
  card.style.opacity=p.a>=.999?'':String(clamp(p.a,0,1))
  if(p.owner){p.owner.visualX=p.x;p.owner.visualY=p.y}
  if(p.track&&p.kind==='return')p.track.style.opacity=String(clamp(Math.abs(p.x-n.x)*z/18,0,1))
  if(p.track&&p.kind==='peel')p.track.style.opacity=String(Math.min(p.trackOpacity||1,clamp(p.a,0,1)))
 }
-function zeroPaperVelocity(p){p.vx=p.vy=p.vr=p.va=p.vs=0}
+function zeroPaperVelocity(p){p.vx=p.vy=p.vr=p.va=p.vs=p.vb=0}
 function atPaperRest(p){
  const t=p.target
  return Math.hypot(p.x-t.x,p.y-t.y)*z<.45&&Math.hypot(p.vx,p.vy)*z<7&&
-  Math.abs(p.r-t.r)<.08&&Math.abs(p.vr)<2&&Math.abs(p.a-t.a)<.008&&Math.abs(p.va)<.08&&Math.abs(p.s-t.s)<.001&&Math.abs(p.vs)<.015
+  Math.abs(p.r-t.r)<.08&&Math.abs(p.vr)<2&&Math.abs(p.b-t.b)<.08&&Math.abs(p.vb)<2&&Math.abs(p.a-t.a)<.008&&Math.abs(p.va)<.08&&Math.abs(p.s-t.s)<.001&&Math.abs(p.vs)<.015
 }
 function finishPaper(p){
  if(p.job)motionEngine.remove(p.job)
@@ -899,13 +910,15 @@ function finishPaper(p){
  if(done)done()
 }
 function aimPaper(p,target,profile,options={}){
- p.target=target;p.kind=profile;p.profile=springProfiles[profile]
+ p.target={b:0,...target};p.kind=profile;p.profile=springProfiles[profile]
  p.maxLag=options.maxLag;p.minX=options.minX;p.done=options.done||null
  if(reducedMotion()||atPaperRest(p)){finishPaper(p);return}
  if(p.job)return // retarget the existing spring, keeping its position and velocity
  const job=dt=>{
-  const {k,d}=p.profile,t=p.target
-  for(const axis of ['x','y','r','a','s'])springStep(p,axis,t[axis],k,d,dt)
+  const {k,d}=p.profile,t=p.target,m=materialFor(p.card.note)
+  // Heavier objects respond more slowly but remain precisely bounded.
+  const translation=1/m.mass,shape=m.hardness/m.mass
+  for(const axis of ['x','y'])springStep(p,axis,t[axis],k*translation,d*Math.sqrt(translation),dt)
   if(p.maxLag!=null){
    const dx=t.x-p.x,dy=t.y-p.y,lag=Math.hypot(dx,dy)*z
    if(lag>p.maxLag){
@@ -914,7 +927,14 @@ function aimPaper(p,target,profile,options={}){
    }
   }
   if(p.minX!=null&&p.x<p.minX){p.x=p.minX;if(p.vx<0)p.vx=0}
-  p.a=clamp(p.a,0,1);p.s=clamp(p.s,.94,1.07)
+  // Flexible paper leans momentarily behind the moving finger; if the
+  // finger pauses, lag falls to zero and it straightens while still held.
+  const lean=p.kind==='held'&&p.owner?clamp((t.x-p.x)*z/23,-1,1):0
+  springStep(p,'r',t.r-lean*m.sway,k*shape,d*Math.sqrt(shape),dt)
+  springStep(p,'b',t.b-lean*m.flex,k*shape,d*Math.sqrt(shape),dt)
+  springStep(p,'s',t.s,k*shape,d*Math.sqrt(shape),dt)
+  springStep(p,'a',t.a,k,d,dt)
+  p.a=clamp(p.a,0,1);p.s=clamp(p.s,.94,1.07);p.b=clamp(p.b,-2.1,2.1)
   drawPaper(p)
   if(atPaperRest(p)||(p.kind==='peel'&&p.a<.015)){
    finishPaper(p);return false
@@ -986,7 +1006,7 @@ function followSwipe(g,p){
  const blend=1-clamp(dx/g.threshold,0,1)
  const displayed=clamp(mapped+(n.x-initial.x)*z*blend,0,g.threshold+18)
  g.displayDistance=displayed
- const angle=-Math.min(4,displayed/g.threshold*2.2)
+ const angle=-Math.min(4,displayed/g.threshold*2.2)*materialFor(n).swipeTilt
  paper.x=n.x-displayed/z
  paper.y=n.y+dy/z+(initial.y-n.y)*blend
  paper.r=(n.r||0)+angle+(initial.r-(n.r||0))*blend
@@ -996,7 +1016,7 @@ function followSwipe(g,p){
  const v=motionVelocity(g),resistance=Math.exp(-extra/18)
  paper.vx=clamp(v.x*1000*resistance,-1700,1700)/z
  paper.vy=clamp(v.y*120,-180,180)/z
- paper.vr=0;paper.va=0;paper.vs=0
+ paper.b=0;paper.vr=0;paper.va=0;paper.vs=0;paper.vb=0
  drawPaper(paper)
  g.track.style.opacity=String(clamp(displayed/18,0,1))
  g.track.classList.toggle('is-armed',dx>=g.threshold||canFlick(g))
@@ -1027,12 +1047,13 @@ function lift(g){
  g.visualX=p.x;g.visualY=p.y
  g.card.classList.remove('is-pressed')
  g.card.classList.add('is-lifted')
- aimPaper(p,{x:p.x,y:p.y,r:p.r,a:1,s:1.045},'held')
+ aimPaper(p,{x:p.x,y:p.y,r:p.r,a:1,s:materialFor(g.card.note).lift},'held')
 }
 function paintHeld(g){
  const p=paperFor(g.card)
  p.owner=g
- aimPaper(p,{...restingPaper(g.card),s:1.045},'held',{maxLag:28})
+ const m=materialFor(g.card.note)
+ aimPaper(p,{...restingPaper(g.card),s:m.lift},'held',{maxLag:m.lag})
 }
 function finishHeld(g,animate=true){
  const card=g.card,p=paperFor(card)
@@ -1098,7 +1119,7 @@ function updateCardPinch(g){
  n.x=nx+(n.x+w/2-ox)*ratio-w/2
  n.y=ny+(n.y+h/2-oy)*ratio-h/2
  n.size=next
- paper.x=n.x;paper.y=n.y
+ paper.x=n.x;paper.y=n.y;paper.r=n.r||0;paper.b=0
  drawPaper(paper)
  p.x=a;p.y=b;p.d=r
  g.changed=true
@@ -1137,7 +1158,7 @@ main.onpointerdown=e=>{
  }
  recordMotion(gesture,p,e.timeStamp)
  if(card){
-  aimPaper(paper,{x:paper.x,y:paper.y,r:paper.r,a:1,s:.982},'press')
+  aimPaper(paper,{x:paper.x,y:paper.y,r:paper.r,a:1,s:materialFor(card.note).press},'press')
   const g=gesture
   holdTimer=setTimeout(()=>lift(g),HOLD_MS)
  }
