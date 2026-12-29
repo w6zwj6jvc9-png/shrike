@@ -99,7 +99,17 @@ function render(){
    if(n.text)add('div',n.text).className='photo-caption'
   }else if(n.type==='quote'){
    add('div',n.text).className='quote-text'
-   if(n.extra)add('em','— '+n.extra)
+   if(n.extra){
+    const source=add('em')
+    const url=httpURL(n.extra)
+    if(url){
+     source.append('— ')
+     const a=document.createElement('a')
+     a.textContent=new URL(url).hostname+' ↗'
+     a.href=url;a.title=n.extra;a.target='_blank';a.rel='noopener noreferrer'
+     source.append(a)
+    }else source.textContent='— '+n.extra
+   }
   }else if(n.type==='link'){
    add('b',n.extra||new URL(n.text).hostname)
    const a=add('a',new URL(n.text).hostname+' ↗')
@@ -116,18 +126,22 @@ function render(){
  })
  undo.disabled=!deleted.length
 }
-let current,picture,reading
+let current,picture,reading,editType,draftCitation
 editor.onclose=()=>{reading=null;save.disabled=false}
 function edit(n,value='',image=''){
  stopBoardGlide()
  current=n
- heading.textContent=labels[n.type]
+ editType=n.type
+ draftCitation=n.type==='quote'?n.extra||'':n.quoteSource||''
+ heading.textContent=labels[editType]
+ switchTextType.hidden=!['memo','quote'].includes(editType)
+ switchTextType.textContent=editType==='quote'?'メモに変更':'引用に変更'
  area.value=n.text||value
  area.placeholder={memo:'メモを書く',link:'https://…',quote:'引用文',photo:'説明（任意）'}[n.type]
  area.required=n.type!=='photo'
  area.setCustomValidity('')
  detail.hidden=!['quote','link'].includes(n.type)
- detail.placeholder=n.type==='quote'?'出典（任意）':'タイトル（任意）'
+ detail.placeholder=n.type==='quote'?'出典URL・出典名（任意）':'タイトル（任意）'
  detail.value=detail.hidden?'':n.extra||''
  file.hidden=preview.hidden=n.type!=='photo'
  file.value=''
@@ -137,6 +151,17 @@ function edit(n,value='',image=''){
  removeNote.hidden=!notes.includes(n)
  editor.showModal()
  if(file.hidden)area.focus()
+}
+switchTextType.onclick=()=>{
+ if(!['memo','quote'].includes(editType))return
+ if(editType==='quote')draftCitation=detail.value
+ editType=editType==='memo'?'quote':'memo'
+ heading.textContent=labels[editType]
+ switchTextType.textContent=editType==='quote'?'メモに変更':'引用に変更'
+ area.placeholder=editType==='quote'?'引用文':'メモを書く'
+ detail.hidden=editType!=='quote'
+ detail.placeholder='出典URL・出典名（任意）'
+ detail.value=editType==='quote'?draftCitation:''
 }
 function readImage(blob){
  const reader=new FileReader()
@@ -154,7 +179,9 @@ function readImage(blob){
 file.onchange=()=>file.files[0]&&readImage(file.files[0])
 // Receives dragged/clipboard content without inserting third-party HTML.
 function httpURL(raw){
- try{const u=new URL(String(raw||'').trim());return /^https?:$/.test(u.protocol)?u.href:''}catch{return ''}
+ const text=String(raw||'').trim()
+ if(/\s/.test(text))return ''
+ try{const u=new URL(text);return /^https?:$/.test(u.protocol)?u.href:''}catch{return ''}
 }
 function imageURL(raw){
  const value=String(raw||'').trim()
@@ -173,28 +200,51 @@ function transferContent(data){
  const get=type=>{try{return data.getData(type)||''}catch{return ''}}
  return {files,html:get('text/html'),text:get('text/plain'),uri:get('text/uri-list')}
 }
-function captureCandidate({html='',text='',uri=''}={}){
- // Template contents are inert. Only read attributes and text, never attach.
- let image='',caption='',href='',fragmentText=''
+function captureCandidate({html='',text='',uri='',sourceURL=''}={}){
+ // SourceURL is an optional browser clipboard header. Only explicit source
+ // metadata is trusted as an attribution; a rich-text fragment alone is not
+ // evidence that it came from a website.
+ const header=String(html).match(/(?:^|\r?\n)SourceURL:[ \t]*(https?:[^\r\n]+)/i)
+ let source=httpURL(sourceURL)||httpURL(header?.[1])
+ let image='',caption='',href='',anchorText='',fragmentText=''
  if(html){
   const template=document.createElement('template')
-  template.innerHTML=html
+  // Do not render, execute, or insert third-party markup.
+  template.innerHTML=header?html.slice(Math.max(0,html.indexOf('<'))):html
   const fragment=template.content
   const images=fragment?.querySelectorAll('img')
   fragmentText=fragment?.textContent?.trim()||''
+  const anchor=fragment?.querySelector('a[href]')
+  if(anchor){href=httpURL(anchor.getAttribute('href'));anchorText=anchor.textContent?.trim()||''}
+  const base=fragment?.querySelector('base[href]')
+  const canonical=fragment?.querySelector('link[rel="canonical"][href]')
+  const og=fragment?.querySelector('meta[property="og:url"][content]')
+  const cited=fragment?.querySelector('blockquote[cite],q[cite]')
+  source=source||httpURL(canonical?.getAttribute('href'))||httpURL(og?.getAttribute('content'))||httpURL(cited?.getAttribute('cite'))||httpURL(base?.getAttribute('href'))
   if(images?.length===1&&fragmentText.length<160){
-   image=imageURL(images[0].getAttribute('src'))
+   const raw=images[0].getAttribute('src')
+   image=imageURL(raw)
+   if(!image&&source&&raw){try{image=imageURL(new URL(raw,source).href)}catch{}}
    caption=(images[0].getAttribute('alt')||'').slice(0,500)
   }
-  if(!image&&fragment?.querySelector('a'))href=httpURL(fragment.querySelector('a').getAttribute('href'))
  }
- const line=String(uri).split(/\r?\n/).find(v=>v.trim()&&!v.startsWith('#'))||''
- const input=String(text||fragmentText).trim(),url=httpURL(input)||httpURL(line)||href
+ const line=String(uri).split(/\r?\n/).find(v=>v.trim()&&!v.trim().startsWith('#'))||''
+ const input=String(text||fragmentText).trim()
+ const direct=httpURL(input),uriURL=httpURL(line)
  if(image)return {type:'photo',url:image,text:caption}
- if(url&&looksLikeImage(url))return {type:'photo',url,text:''}
- if(url&&(!input||httpURL(input)||href===url&&input.length<120))return {type:'link',text:url,extra:input&&!httpURL(input)?input:''}
- if(input)return {type:'quote',text:input,extra:''}
- return null
+ // An entire URL is a link or image, even if it came with source metadata.
+ if(direct)return looksLikeImage(direct)?{type:'photo',url:direct,text:''}:{type:'link',text:direct,extra:''}
+ // Explicitly dragging one hyperlink with its label: keep the link, not a quote.
+ if(href&&input&&anchorText===input&&fragmentText===input&&(!uriURL||uriURL===href))
+  return looksLikeImage(href)?{type:'photo',url:href,text:input}:{type:'link',text:href,extra:input}
+ if(!input){
+  const url=uriURL||href
+  return url?(looksLikeImage(url)?{type:'photo',url,text:''}:{type:'link',text:url,extra:''}):null
+ }
+ // A separate URL accompanying selected text is attribution, not the content.
+ source=source||uriURL
+ if(source)return {type:'quote',text:input,extra:source}
+ return {type:'memo',text:input,extra:''}
 }
 function fileAsData(file){
  return new Promise((resolve,reject)=>{
@@ -298,15 +348,16 @@ async function fromClipboard(){
   if(!navigator.clipboard?.read)throw Error('read unsupported')
   const items=await navigator.clipboard.read()
   const files=[]
-  let html='',text=''
+  let html='',text='',uri=''
   for(const item of items){
    const type=item.types.find(t=>/^image\//i.test(t))
    if(type){files.push(await item.getType(type));continue}
    if(!html&&item.types.includes('text/html'))html=await (await item.getType('text/html')).text()
    if(!text&&item.types.includes('text/plain'))text=await (await item.getType('text/plain')).text()
+   if(!uri&&item.types.includes('text/uri-list'))uri=await (await item.getType('text/uri-list')).text()
   }
-  if(files.length||html||text){
-   if(await importCapture({files,html,text},swatchSpot()))return
+  if(files.length||html||text||uri){
+   if(await importCapture({files,html,text,uri},swatchSpot()))return
   }
   openCapture('取り込みたい内容をここにペーストしてください。')
  }catch{openCapture('読み取りが許可されない場合は、入力欄を長押ししてペーストしてください。')}
@@ -353,17 +404,20 @@ cancel.onclick=()=>editor.close()
 editor.querySelector('form').onsubmit=e=>{
  e.preventDefault()
  const text=area.value.trim()
- if(current.type==='link'){
+ if(editType==='link'){
   try{if(!/^https?:$/.test(new URL(text).protocol))throw Error()}
   catch{area.setCustomValidity('http または https のURLを入力してください');return area.reportValidity()}
  }
  if(!notes.includes(current)){
-  current.x=(main.clientWidth/2-X)/z-(current.type==='photo'?145:130)
+  current.x=(main.clientWidth/2-X)/z-(editType==='photo'?145:130)
   current.y=(main.clientHeight*.4-Y)/z-90
   notes.push(current)
  }
+ current.type=editType
  current.text=text
- current.extra=current.type==='photo'?picture:detail.value.trim()
+ current.extra=editType==='photo'?picture:editType==='memo'?'':detail.value.trim()
+ if(editType==='memo'&&draftCitation.trim())current.quoteSource=draftCitation.trim()
+ else if(editType==='quote')delete current.quoteSource
  editor.close()
  render()
  persist()

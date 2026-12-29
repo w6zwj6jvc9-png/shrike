@@ -125,3 +125,6 @@ main.accepting-drop{outline:2px solid #f1e3c0;outline-offset:-3px}
 #captureSave{margin-left:auto}
 .photo img{min-height:1px}
 @media(max-width:360px){header img{width:39px}header strong{font-size:23px}header small{max-width:43px;overflow:hidden;white-space:nowrap}header button{min-width:40px}}
+
+#switchTextType{margin-left:auto;margin-right:5px;padding:0 9px;font-size:13px;color:#655443}
+.quote em a{color:inherit;text-decoration-thickness:1px;text-underline-offset:2px;padding:5px 0;display:inline-block}

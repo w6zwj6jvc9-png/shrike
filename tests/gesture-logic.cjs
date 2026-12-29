@@ -25,7 +25,7 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
 const document={querySelector:q=>({main,textarea:area,nav})[q],createElement:t=>new El(t)}
@@ -173,7 +173,7 @@ console.log('PASS material-specific markup preserves memo, image caption, quote 
 
 init();assert.equal(run("captureCandidate({text:'https://example.test/picture.jpg'}).type"),'photo')
 assert.equal(run("captureCandidate({text:'https://example.test/article'}).type"),'link')
-assert.equal(run("captureCandidate({text:'選択した本文'}).type"),'quote')
+assert.equal(run("captureCandidate({text:'選択した本文'}).type"),'memo')
 assert.equal(run("httpURL('javascript:alert(1)')"),'')
 assert.equal(run("imageURL('javascript:alert(1)')"),'')
 assert.equal(run("captureCandidate({uri:'# comment\\nhttps://example.test/page'}).text"),'https://example.test/page')
@@ -185,6 +185,22 @@ console.log('PASS external image is placed at board-space drop location and pers
 init();assert.equal(run("acceptsDrag({types:['Files']})"),true);assert.equal(run("acceptsDrag({types:['text/uri-list']})"),true);assert.equal(run("acceptsDrag({types:['application/unknown']})"),false)
 console.log('PASS supported drag types accepted without hijacking unrelated inputs')
 
+
+init();assert.equal(run("captureCandidate({text:'一般的な文字'}).type"),'memo')
+assert.equal(run("captureCandidate({text:'サイトの本文',uri:'https://example.test/article'}).type"),'quote')
+assert.equal(run("captureCandidate({text:'サイトの本文',uri:'https://example.test/article'}).extra"),'https://example.test/article')
+assert.equal(run("captureCandidate({text:'サイトの本文',sourceURL:'https://example.test/article'}).type"),'quote')
+assert.equal(run("captureCandidate({text:'https://example.test/article',sourceURL:'https://example.test/other'}).type"),'link')
+assert.equal(run("captureCandidate({text:'https://example.test/article はメモです'}).type"),'memo')
+console.log('PASS known web source creates a quote, unverified text creates a memo, and URLs stay links')
+init();run("edit(notes[0]);switchTextType.onclick()");assert.equal(run('editType'),'quote');assert.equal(run('current.type'),'memo')
+elements.detail.value='https://example.test/source';elements.editor.form.onsubmit({preventDefault(){}})
+assert.equal(run('notes[0].type'),'quote');assert.equal(run('notes[0].extra'),'https://example.test/source')
+assert.equal(card(0).children[1].children[1].href,'https://example.test/source')
+run('edit(notes[0]);switchTextType.onclick()');assert.equal(run('editType'),'memo');elements.editor.form.onsubmit({preventDefault(){}})
+assert.equal(run('notes[0].type'),'memo');assert.equal(run('notes[0].quoteSource'),'https://example.test/source')
+run('edit(notes[0]);switchTextType.onclick()');assert.equal(elements.detail.value,'https://example.test/source');elements.editor.close()
+console.log('PASS memo and quote conversion preserves content, position, and original source on round trip')
 ;(async()=>{
  init();let prevented=false
  await main.ondrop({dataTransfer:{types:['text/plain'],files:[],getData:t=>t==='text/plain'?'https://example.test/page':''},clientX:200,clientY:240,preventDefault(){prevented=true}})
