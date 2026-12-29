@@ -231,3 +231,6 @@ article>.paper-flex{position:absolute;inset:0;z-index:3;pointer-events:none;visi
 .paper-flex,.paper-slice,.paper-piece{pointer-events:none!important}
 .paper-slice{position:absolute;inset:0;transform-origin:0 0;overflow:visible}
 .paper-piece{position:absolute;inset:0;margin:0;transform:none!important;cursor:inherit}
+
+/* Approved Shrike logo: the warm paper tile keeps the dark beak visible. */
+header img.brand-mark{aspect-ratio:1;height:auto;border-radius:9px;object-fit:contain}
