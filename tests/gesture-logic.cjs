@@ -107,7 +107,7 @@ init();c=card(0);down(c);advance(30);move(c,128,200);assert.ok(track().classList
 console.log('PASS reversing a fast swipe cancels flick deletion')
 init();c=card(0);down(c);advance(12);move(c,174,200);up(c,174,200);finishAnimations();assert.equal(noteCount(),4);
 console.log('PASS a tiny fast nudge never deletes')
-init();down(main,100,200,1);down(main,200,200,2);move(main,201,200,2);assert.equal(run('z'),1);assert.equal(run('X'),0);move(main,225,200,2);assert.ok(run('z')>1&&run('z')<1.25);up(main,225,200,2);up(main,100,200,1);
+init();down(main,100,200,1);down(main,200,200,2);move(main,201,200,2);assert.equal(run('z'),1);assert.equal(run('X'),0);move(main,225,200,2);assert.ok(Math.abs(run('z')-1.25)<1e-9);up(main,225,200,2);up(main,100,200,1);
 console.log('PASS pinch filters tiny movement while larger zoom remains responsive')
 init();reduced=true;down(main);advance(16);move(main,150,200);up(main,150,200);frames(20);assert.equal(run('X'),-50);assert.equal(run('coastFrame'),null);
 console.log('PASS reduced motion disables inertia')
@@ -143,3 +143,22 @@ console.log('PASS opening a dialog interrupts board inertia')
 
 init();c=card(0);const originalX=c.note.x,originalY=c.note.y;down(c);advance(16);assert.ok(c._paper.s<1);assert.equal(c._paper.x,originalX);assert.equal(c._paper.y,originalY);advance(134);advance(16);assert.ok(c._paper.s>0.982);assert.equal(c._paper.x,originalX);up(c,200,200);finishAnimations();assert.equal(c.note.x,originalX);
 console.log('PASS pressing and lifting scales around the paper itself, never its board position')
+
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b)
+init();near(parseFloat(main.style.backgroundSize),960)
+down(main,100,200,1);down(main,200,200,2);move(main,250,200,2)
+near(run('z'),1.5);near(run('X'),-50);near(run('Y'),-70)
+near(parseFloat(main.style.backgroundSize),1440);assert.equal(main.style.backgroundPosition,'-50px -70px')
+move(main,251,200,2);near(run('z'),1.51);near(run('X'),-51);near(run('Y'),-71.4)
+up(main,251,200,2);up(main,100,200,1);near(run('z'),1.51)
+console.log('PASS pinch anchors notes and wood to fingertips, then responds continuously')
+init(2.8);down(main,100,200,1);down(main,200,200,2);move(main,300,200,2);near(run('z'),3)
+move(main,298,200,2);near(run('z'),2.97);up(main,298,200,2);up(main,100,200,1)
+console.log('PASS immediate reversal at pinch zoom limit')
+init();elements.plus.onclick();near(run('z'),1);advance(16);assert.ok(run('z')>1&&run('z')<1.25)
+finishAnimations();near(run('z'),1.25);near(run('X'),-48.75);near(parseFloat(main.style.backgroundSize),1200)
+console.log('PASS button zoom eases board and texture together')
+init();elements.plus.onclick();advance(16);const interrupted=run('z');down(main);finishAnimations();near(run('z'),interrupted);up(main,200,200)
+console.log('PASS touching board interrupts button zoom without a jump')
+init();reduced=true;elements.plus.onclick();near(run('z'),1.25);assert.equal(run('coastFrame'),null)
+console.log('PASS reduced motion zooms immediately')

@@ -201,34 +201,67 @@ undo.onclick=()=>{
  render()
  persist()
 }
+// The wallpaper and the notes share one board-space coordinate system.
+// The image is a repeating 960px tile at 100%; translating or zooming
+// must act on its origin and its scale exactly like the paper.
+let textureZoom
 function transform(){
  board.style.transform='translate('+X+'px,'+Y+'px) scale('+z+')'
- scale.textContent=Math.round(z*100)+'%'
+ const percent=Math.round(z*100)+'%'
+ if(scale.textContent!==percent)scale.textContent=percent
  main.style.backgroundPosition=X+'px '+Y+'px'
+ if(textureZoom!==z){
+  main.style.backgroundSize=(960*z)+'px auto'
+  textureZoom=z
+ }
+}
+function boundedZoom(value){
+ return Math.min(3,Math.max(Math.min(.1,z),value))
 }
 function zoom(f,x=main.clientWidth/2,y=main.clientHeight/2){
- const next=Math.min(3,Math.max(.1,z*f))
+ const next=boundedZoom(z*f)
  X=x-(x-X)*next/z
  Y=y-(y-Y)*next/z
  z=next
  transform()
 }
-plus.onclick=()=>{stopBoardGlide();zoom(1.25);persist()}
-minus.onclick=()=>{stopBoardGlide();zoom(.8);persist()}
-scale.onclick=()=>{
- stopBoardGlide()
- if(!notes.length){X=Y=0;z=1}
- else{
-  const els=[...board.querySelectorAll('article:not(.is-deleting)')]
-  const l=Math.min(...notes.map(n=>n.x)),t=Math.min(...notes.map(n=>n.y))
-  const w=Math.max(...els.map(e=>e.note.x+e.offsetWidth))-l
-  const h=Math.max(...els.map(e=>e.note.y+e.offsetHeight))-t
-  const H=main.clientHeight-(innerWidth<=760?150:100)
-  z=Math.min(1.2,(main.clientWidth-42)/w,Math.max(60,H-32)/h)
-  X=(main.clientWidth-w*z)/2-l*z
-  Y=(H-h*z)/2-t*z
+// Only discrete button actions have easing. A two-finger gesture is
+// direct manipulation, with no spring or animated catch-up.
+function animateView(x,y,next){
+ stopBoardGlide(false)
+ if(reducedMotion()||(X===x&&Y===y&&z===next)){
+  X=x;Y=y;z=next;transform();persist();return
  }
- transform();persist()
+ const from={x:X,y:Y,z},duration=165
+ let time=0
+ const job=(dt,_t,elapsed)=>{
+  time=Math.min(duration,time+Math.max(dt,elapsed))
+  const a=1-Math.pow(1-time/duration,3)
+  X=from.x+(x-from.x)*a
+  Y=from.y+(y-from.y)*a
+  z=from.z+(next-from.z)*a
+  if(time>=duration){X=x;Y=y;z=next}
+  transform()
+  if(time>=duration){coastFrame=null;persist();return false}
+  return true
+ }
+ coastFrame=job;motionEngine.add(job)
+}
+function buttonZoom(f){
+ const x=main.clientWidth/2,y=main.clientHeight/2,next=boundedZoom(z*f)
+ animateView(x-(x-X)*next/z,y-(y-Y)*next/z,next)
+}
+plus.onclick=()=>buttonZoom(1.25)
+minus.onclick=()=>buttonZoom(.8)
+scale.onclick=()=>{
+ if(!notes.length){animateView(0,0,1);return}
+ const els=[...board.querySelectorAll('article:not(.is-deleting)')]
+ const l=Math.min(...notes.map(n=>n.x)),t=Math.min(...notes.map(n=>n.y))
+ const w=Math.max(...els.map(e=>e.note.x+e.offsetWidth))-l
+ const h=Math.max(...els.map(e=>e.note.y+e.offsetHeight))-t
+ const H=main.clientHeight-(innerWidth<=760?150:100)
+ const next=Math.min(1.2,(main.clientWidth-42)/w,Math.max(60,H-32)/h)
+ animateView((main.clientWidth-w*next)/2-l*next,(H-h*next)/2-t*next,next)
 }
 // A tap edits; a quick left swipe peels the paper off; a hold picks it up.
 // All gesture thresholds are in screen pixels, independent of board zoom.
@@ -308,6 +341,7 @@ function motionVelocity(g){
 }
 // Coasting is deliberately short and bounded. Touching the board, tapping
 // a zoom control or starting another gesture stops it immediately.
+// The same cancellable board job is also used for discrete zoom controls.
 function stopBoardGlide(save=true){
  if(coastFrame===null)return
  motionEngine.remove(coastFrame)
@@ -553,7 +587,21 @@ function clearCardGesture(g){
 function startPinch(){
  clearCardGesture(gesture)
  const [x,y,d]=pair()
- gesture={mode:'pinch',changed:false,pinch:{x,y,d}}
+ gesture={mode:'pinch',changed:false,pinch:{x,y,d,active:false}}
+}
+function updatePinch(g){
+ const [a,b,r]=pair()
+ const p=g.pinch
+ // Ignore only the initial finger-settling tremor. Once moving, every
+ // event maps the old contact midpoint to the new midpoint exactly.
+ if(!p.active&&Math.hypot(a-p.x,b-p.y)<2.5&&Math.abs(r-p.d)<3)return
+ p.active=true
+ const old=z,next=boundedZoom(old*r/p.d),ratio=next/old
+ X=a-(p.x-X)*ratio
+ Y=b-(p.y-Y)*ratio
+ z=next
+ p.x=a;p.y=b;p.d=r
+ transform();g.changed=true
 }
 main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
@@ -587,17 +635,7 @@ main.onpointermove=e=>{
  const g=gesture
  if(points.size===2){
   points.set(e.pointerId,p)
-  const [a,b,r]=pair()
-  const prevPinch=g.pinch
-  const dx=a-prevPinch.x,dy=b-prevPinch.y
-  // Accumulate tiny changes rather than reacting to every pixel of tremor.
-  const pan=Math.hypot(dx,dy)>=2.5
-  if(pan){X+=dx;Y+=dy;prevPinch.x=a;prevPinch.y=b}
-  const scaleChange=Math.abs(r-prevPinch.d)>=Math.max(3,prevPinch.d*.012)
-  if(scaleChange){
-   zoom(Math.pow(r/prevPinch.d,.92),a,b);prevPinch.d=r
-  }else if(pan)transform()
-  if(pan||scaleChange)g.changed=true
+  updatePinch(g)
   return
  }
  points.set(e.pointerId,p)
@@ -645,6 +683,9 @@ function movePan(g,p,prev){
 function endPointer(e,cancelled){
  if(!points.has(e.pointerId))return
  const g=gesture,last=points.get(e.pointerId)
+ if(g?.mode==='pinch'&&!cancelled&&points.size===2){
+  points.set(e.pointerId,point(e));updatePinch(g)
+ }
  points.delete(e.pointerId)
  clearHold()
  if(!g)return
@@ -703,7 +744,9 @@ let timer
 main.onwheel=e=>{
  e.preventDefault()
  stopBoardGlide()
- zoom(Math.exp(-e.deltaY*.002),e.x,e.y-main.offsetTop)
+ const rect=main.getBoundingClientRect()
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?main.clientHeight:1)
+ zoom(Math.exp(-delta*.002),e.clientX-rect.left,e.clientY-rect.top)
  clearTimeout(timer);timer=setTimeout(persist,200)
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js')
