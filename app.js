@@ -241,21 +241,37 @@ function canCollect(g,card){
   !card.classList.contains('bundle-hidden')&&!card.classList.contains('is-collecting-away')&&
   !card.classList.contains('is-collected')&&!carriedIds(g).includes(card.note.id))
 }
-function beginCollectTap(g,card,e){
- g.collectTap={id:e.pointerId,card,x:e.clientX,y:e.clientY,t:e.timeStamp,moved:false}
+function beginCollectTap(g,card,e,fanGroup=null){
+ g.collectTap={id:e.pointerId,card,x:e.clientX,y:e.clientY,t:e.timeStamp,moved:false,fanGroup}
  try{main.setPointerCapture(e.pointerId)}catch{}
  e.preventDefault?.()
 }
 function cancelCollectTap(g){if(g)g.collectTap=null}
+// A held folded bundle may still collect a neighbouring card with a tap.
+// But if that second thumb sweeps an arc, the fan wins instead of resize
+// or collection. Begin at the original touch so the initial arc is kept.
+function collectTapToFan(g,p,e){
+ if(!p.fanGroup||g.pickedIds?.size||!bundles.includes(p.fanGroup))return false
+ const first=points.values().next().value,start={x:p.x,y:p.y},next=point(e)
+ if(!first||Math.hypot(next.x-start.x,next.y-start.y)<8)return false
+ const a=angleBetween(first,start),b=angleBetween(first,next)
+ if(Math.abs(((b-a+540)%360)-180)<4)return false
+ g.collectTap=null
+ points.set(p.id,start);startAngleFan(p.fanGroup,g)
+ points.set(p.id,next);updateAngleFan(gesture,p.id)
+ return true
+}
 function trackCollectTap(g,e){
  const p=g?.collectTap
  if(!p||p.id!==e.pointerId)return false
+ if(collectTapToFan(g,p,e))return true
  if(Math.hypot(e.clientX-p.x,e.clientY-p.y)>13)p.moved=true
  return true
 }
 function endCollectTap(g,e,cancelled){
  const p=g?.collectTap
  if(!p||p.id!==e.pointerId)return false
+ if(!cancelled&&collectTapToFan(g,p,e))return false
  g.collectTap=null
  if(!cancelled&&!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<=13&&e.timeStamp-p.t<=420&&canCollect(g,p.card))collectCard(g,p.card)
  return true
@@ -1897,7 +1913,7 @@ function finishHeld(g,animate=true,keepPreparation=false){
 function moveHeld(g,p,prev){
  const from=g.changed?prev:g.holdOrigin
  const dx=p.x-from.x,dy=p.y-from.y
- if(!g.changed&&Math.hypot(dx,dy)<DRAG_SLOP)return
+ if(!g.changed&&Math.hypot(dx,dy)<(folded(g.card.note)?8:DRAG_SLOP))return
  if(!dx&&!dy)return
  const n=g.card.note,paper=paperFor(g.card)
  if(!g.changed){
@@ -2024,11 +2040,31 @@ function clearCardGesture(g){
 // angular movement drives the fan; radial movement does not change it.
 // The renderer shares this point across the sheets even at different sizes.
 const FAN_MAX_ANGLE=76,FAN_CLOSE_ANGLE=12
-function angleFanGroup(g,candidate){
- if(!g?.card||!candidate||g.changed||g.pickedIds?.size||g.collectTap)return null
- if(!['press','hold','fan-touch','fan-rest'].includes(g.mode))return null
- const group=bundleFor(g.card.note)
- return group&&bundleFor(candidate.note)===group?group:null
+function angleFanGroup(g){
+ if(!g?.card||g.pickedIds?.size||g.collectTap)return null
+ if(!['press','hold','swipe','spike','pan','fan-touch','fan-rest','fan-scrub','fan-blocked','fan-pull'].includes(g.mode))return null
+ // Ownership belongs to the first thumb. The sweeping thumb is free to
+ // start and travel on empty board or over a different sheet.
+ return bundleFor(g.card.note)||null
+}
+function nearbyFanAnchor(g,candidate,point){
+ // At low board zoom, a thumb can start just beyond a paper edge.
+ // Recover this only while the first touch is stationary on background
+ // and the second actually hits a bundle; two background touches zoom.
+ const group=candidate&&bundleFor(candidate.note)
+ if(!group||g?.mode!=='pan'||g.card||g.changed)return null
+ const rect=main.getBoundingClientRect(),x=(point.x-rect.left-X)/z,y=(point.y-rect.top-Y)/z
+ const cards=group.open?fanCards(group):[fanCards(group).at(-1)]
+ let nearest=null,best=26
+ for(const c of cards){
+  if(!c)continue
+  const n=c.note,m=cardMetrics(c),a=(n.r||0)*Math.PI/180,s=noteSize(n)
+  const dx=x-n.x-m.w/2,dy=y-n.y-m.h/2
+  const lx=dx*Math.cos(a)+dy*Math.sin(a),ly=-dx*Math.sin(a)+dy*Math.cos(a)
+  const d=z*Math.hypot(Math.max(0,Math.abs(lx)-m.w*s/2),Math.max(0,Math.abs(ly)-m.h*s/2))
+  if(d<=best){best=d;nearest=c}
+ }
+ return nearest?{group,card:nearest}:null
 }
 function angleBetween(p,q){return Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI}
 function fanPivotFor(card,point){
@@ -2054,8 +2090,13 @@ function startAngleFan(group,previous){
  // supply it. Initial residuals preserve their precise current layout.
  const startAngle=wasOpen?(group.fanAngle??((head.note.r||0)-(cards[0].note.r||0)||32)):0
  const g={mode:'fan-angle',group,cards,wasOpen,pivotId,driverId,pivotPoint:{...pivotPoint},pivot:fanPivotFor(previous.card,pivotPoint),
-  baseR,anchorId:previous.card.note.id,startAngle,angle:startAngle,sign:Math.sign(startAngle),lastTheta:angleBetween(pivotPoint,driverPoint),pending:0,offsets:[],before:groupState()}
+  baseR,anchorId:previous.card.note.id,startAngle,angle:startAngle,sign:Math.sign(startAngle),lastTheta:Math.hypot(driverPoint.x-pivotPoint.x,driverPoint.y-pivotPoint.y)>=10?angleBetween(pivotPoint,driverPoint):null,pending:0,offsets:[],before:groupState()}
  if(previous.mode==='hold')finishHeld(previous,false)
+ else if(previous.mode==='swipe')settleSwipe(previous,false)
+ else if(previous.mode==='spike')finishSpike(previous,false)
+ else if(previous.mode==='fan-scrub')finishFanScrub(previous)
+ else if(previous.mode==='fan-pull')finishFanPull(previous,true)
+ if(previous.changed)persist()
  for(let i=0;i<cards.length;i++){
   const c=cards[i],n=c.note
   clearSettle(c);paperFor(c).anchor=null;restorePaper(c,false)
@@ -2079,7 +2120,7 @@ function updateAngleFan(g,id){
  if(id!==g.driverId)return
  const p=points.get(g.driverId)
  if(!p)return
- if(Math.hypot(p.x-g.pivotPoint.x,p.y-g.pivotPoint.y)<18){g.lastTheta=null;return}
+ if(Math.hypot(p.x-g.pivotPoint.x,p.y-g.pivotPoint.y)<10){g.lastTheta=null;return}
  const theta=angleBetween(g.pivotPoint,p)
  if(g.lastTheta===null){g.lastTheta=theta;return}
  const delta=((theta-g.lastTheta+540)%360)-180
@@ -2167,17 +2208,31 @@ function updatePinch(g){
  p.x=a;p.y=b;p.d=r
  transform();g.changed=true
 }
+// Safari dispatches proprietary gesture events as well as PointerEvents.
+// Prevent only native multi-touch zoom on the board; our own board and
+// single-card pinch handlers remain the only permitted zoom paths here.
+function preventNativeBoardZoom(e){
+ if(e.cancelable!==false&&(points.size>0||e.target?.closest?.('main')))e.preventDefault?.()
+}
+for(const type of ['gesturestart','gesturechange','gestureend'])document.addEventListener?.(type,preventNativeBoardZoom,{passive:false})
+main.addEventListener('touchmove',e=>{if(e.touches?.length>1&&e.cancelable)e.preventDefault()},{passive:false})
 main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
  if(gesture?.mode==='fan-ended'||cornerPull||capturePull||composePull||e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
  if(points.size===1&&!points.has(e.pointerId)){
-  const candidate=e.target.closest('article:not(.is-deleting)'),group=angleFanGroup(gesture,candidate)
-  const p=point(e),first=points.values().next().value
-  if(group&&Math.hypot(p.x-first.x,p.y-first.y)>=18){
+  const candidate=e.target.closest('article:not(.is-deleting)'),first=points.values().next().value
+  const group=angleFanGroup(gesture),near=group?null:nearbyFanAnchor(gesture,candidate,first)
+  if(group||near){
+   // A deliberate hold + tap on a different card still collects it.
+   // Movement along an arc instead starts the fan from the same contact.
+   if(group&&canCollect(gesture,candidate)){
+    beginCollectTap(gesture,candidate,e,group);return
+   }
+   const previous=near?{...gesture,card:near.card}:gesture
    try{main.setPointerCapture(e.pointerId)}catch{}
-   points.set(e.pointerId,p);startAngleFan(group,gesture);e.preventDefault?.();return
+   points.set(e.pointerId,point(e));startAngleFan(group||near.group,previous);e.preventDefault?.();return
   }
  }
  if(gesture?.mode==='fan-rest')return

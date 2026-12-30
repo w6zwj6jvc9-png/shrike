@@ -687,6 +687,63 @@ assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),unbundleB
 elements.undo.click();assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].open'),true)
 console.log('PASS one action dissolves the entire open bundle without deleting or rearranging anything; undo restores it')
 
+// Real thumb grips frequently place the sweeping contact outside a tiny
+// bundle. This must never enter board or card pinch, even after a hold.
+{
+ init(.45);run("bundles=[{ids:[notes[2].id,notes[1].id,notes[0].id],open:false}];render()")
+ const foldedHead=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ const a=run("(()=>{const n=topOf(bundles[0]),c=fanCards(bundles[0]).at(-1),m=cardMetrics(c);return {x:X+(n.x+m.w*.3)*z,y:60+Y+(n.y+m.h*.8)*z}})()")
+ const pos=(deg,d=92)=>({x:a.x+Math.sin(deg*Math.PI/180)*d,y:a.y-Math.cos(deg*Math.PI/180)*d})
+ let b=pos(0)
+ down(foldedHead,a.x,a.y,1);advance(180)
+ move(foldedHead,a.x+4,a.y+2,1)
+ down(main,b.x,b.y,2);assert.equal(run('gesture.mode'),'fan-angle')
+ b=pos(52);move(main,b.x,b.y,2);assert.ok(run('gesture.angle')>40);assert.equal(run('z'),.45)
+ assert.ok(run('notes.every(n=>noteSize(n)===1)'))
+ up(main,b.x,b.y,2);up(foldedHead,a.x+4,a.y+2,1);finishAnimations()
+ assert.equal(run('bundles[0].open'),true)
+ const cardAtHinge=elements.board.children.find(e=>e.note===run('notes[0]'))
+ const angle=run('bundles[0].fanAngle')
+ b=pos(angle);down(cardAtHinge,a.x,a.y,1);down(main,b.x,b.y,2)
+ assert.equal(run('gesture.mode'),'fan-angle')
+ b=pos(0);move(main,b.x,b.y,2);up(main,b.x,b.y,2);up(cardAtHinge,a.x,a.y,1);finishAnimations()
+ assert.equal(run('bundles[0].open'),false);assert.equal(run('z'),.45)
+ console.log('PASS at 45% zoom, a second thumb on background after a hold and tremor opens and closes without resizing')
+}
+{
+ init(.62);run("bundles=[{ids:[notes[2].id,notes[1].id,notes[0].id],open:false}];render()")
+ let c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ const a=run("(()=>{const n=topOf(bundles[0]),c=fanCards(bundles[0]).at(-1),m=cardMetrics(c);return {x:X+(n.x+m.w*.2)*z,y:60+Y+(n.y+m.h)*z+12}})()")
+ down(main,a.x,a.y,1);down(c,a.x+5,a.y-68,2);assert.equal(run('gesture.mode'),'fan-angle')
+ move(c,a.x+59,a.y-35,2);assert.ok(run('gesture.angle')>30)
+ cancel(c,a.x+59,a.y-35,2);up(main,a.x,a.y,1);finishAnimations()
+ assert.equal(run('z'),.62);assert.equal(run('bundles[0].open'),false)
+ down(main,5,400,1);down(main,180,400,2);assert.equal(run('gesture.mode'),'pinch')
+ move(main,230,400,2);up(main,230,400,2);up(main,5,400,1)
+ assert.ok(run('z')>.62)
+ console.log('PASS a near-edge first thumb can claim the bundle; two background thumbs still zoom normally')
+}
+{
+ init();run("bundles=[{ids:[notes[1].id,notes[0].id],open:false}];render()")
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded')),other=elements.board.children.find(e=>e.note===run('notes[2]'))
+ down(c,140,205,1);advance(180);down(other,150,105,2)
+ assert.ok(run('gesture.collectTap.fanGroup'))
+ move(other,220,145,2);assert.equal(run('gesture.mode'),'fan-angle');assert.ok(run('gesture.angle')>30)
+ up(other,220,145,2);up(c,140,205,1);finishAnimations()
+ assert.equal(run('bundles[0].open'),true);assert.equal(run('bundles[0].ids.length'),2);assert.equal(run('z'),1)
+ console.log('PASS a sweeping thumb starting on another card becomes a fan while held-tap collection remains available')
+}
+{
+ init();run("bundles=[{ids:[notes[1].id,notes[0].id],open:false}];render()")
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ down(c,140,205,1);down(main,145,205,2)
+ assert.equal(run('gesture.mode'),'fan-angle')
+ assert.equal(run("(()=>{let prevented=false;preventNativeBoardZoom({cancelable:true,preventDefault(){prevented=true}});return prevented})()"),true)
+ move(main,140,105,2);move(main,220,145,2);assert.ok(run('gesture.angle')>20)
+ up(main,220,145,2);up(c,140,205,1);assert.equal(run('z'),1)
+ assert.equal(run("(()=>{let prevented=false;preventNativeBoardZoom({cancelable:true,preventDefault(){prevented=true}});return prevented})()"),false)
+ console.log('PASS very close contacts never fall through to zoom; native Safari gesture cancellation is scoped to the board')
+}
 // A closed bundle opens on an angular sweep about the first thumb;
 // changing only the distance is deliberately not a fan gesture.
 init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
