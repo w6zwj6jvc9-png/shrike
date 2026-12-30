@@ -26,7 +26,7 @@ class El {
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','quickComposer','quickText','quickSend']
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','captureRetry','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','quickComposer','quickText','quickSend']
 const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
 elements.quickComposer.hidden=true;elements.quickComposer.getBoundingClientRect=()=>({left:10,top:525,width:370,height:54})
@@ -445,6 +445,30 @@ elements.capture.onclick();assert.equal(noteCount(),5);assert.equal(clipboardRea
 elements.capture.ontouchstart(touch(77,742));await elements.capture.ontouchend(touch(77,742,247,true));await elements.capture.onclick()
 assert.equal(noteCount(),6);assert.equal(clipboardReads,2)
 console.log('PASS native iOS-style touch drag and tap use the trusted release exactly once; no duplicate pointer/click')
+init();clipboardReads=0
+context.navigator.clipboard={read:async()=>{clipboardReads++;return [{types:['text/plain'],getType:async()=>({text:async()=> '通常のクリック'})}]}}
+elements.capture.onpointerdown(quickEvent(elements.capture,77,742));await elements.capture.onpointerup(quickEvent(elements.capture,77,742))
+assert.equal(clipboardReads,0);await elements.capture.onclick({detail:1});assert.equal(clipboardReads,1);assert.equal(noteCount(),5)
+console.log('PASS ordinary pointer tap reads from native click only')
+init();let richReads=0,textReads=0
+context.navigator.userAgent='iPhone';context.navigator.userActivation={isActive:true}
+context.navigator.clipboard={read:async()=>{richReads++;throw Error('rich read unavailable')},readText:async()=>{textReads++;return 'https://example.test/direct'}}
+await elements.capture.onclick({detail:1})
+assert.equal(richReads,1);assert.equal(textReads,1);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'link');assert.equal(elements.captureDialog.open,false)
+console.log('PASS iOS immediate rich API rejection retries text read within explicit activation and avoids modal')
+init();richReads=textReads=0;context.navigator.userActivation.isActive=false
+context.navigator.clipboard={read:async()=>{richReads++;throw Error('permission denied')},readText:async()=>{textReads++;return '直接文字'}}
+await elements.capture.onclick({detail:1})
+assert.equal(textReads,0);assert.equal(elements.captureDialog.open,true);assert.equal(elements.captureRetry.hidden,false)
+await elements.captureRetry.onclick()
+assert.equal(textReads,1);assert.equal(noteCount(),5);assert.equal(elements.captureDialog.open,false)
+console.log('PASS if activation has expired, a fresh explicit text paste tap works without long-press, no duplicate automatic request')
+init();context.navigator.userActivation.isActive=true
+context.navigator.clipboard={read:async()=>{const e=Error('cancelled');e.name='AbortError';throw e},readText:async()=>{throw Error('must not auto retry')}}
+await elements.capture.onclick({detail:1});assert.equal(noteCount(),4);assert.equal(elements.captureDialog.open,true)
+elements.captureDialog.close();delete context.navigator.userAgent;delete context.navigator.userActivation
+console.log('PASS cancelled clipboard request is not automatically retried')
+
 init();nav.children[1].click();elements.quickText.value='タッチで単体'
 elements.quickSend.ontouchstart(touch(352,556));elements.quickSend.ontouchend(touch(352,556,247,true));elements.quickSend.onclick()
 assert.equal(noteCount(),5);assert.equal(elements.quickComposer.hidden,true)

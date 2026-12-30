@@ -914,21 +914,43 @@ async function importCapture(content,spot,options={}){
  }catch(err){statusText.textContent='取り込み不可';alert(err.message||'取り込みに失敗しました');return false}
 }
 let captureFallbackOptions={},captureFallbackBusy=false
+const captureRetry=document.querySelector('#captureRetry')
+const appleTouchClipboard=()=>/iPhone|iPad|iPod/.test(navigator.userAgent||'')||(/Macintosh/.test(navigator.userAgent||'')&&(navigator.maxTouchPoints||0)>1)
+const clipClock=()=>window.performance?.now?.()??Date.now()
+const hasClipContent=c=>!!(c&&(c.files?.length||c.html||c.text||c.uri))
 function openCapture(message,options={}){
  captureFallbackOptions=options
  if(editor.open||guide.open)return
  closeQuickComposer()
- // The fallback is an ordinary input so the system's long-press Paste remains available.
- captureMessage.textContent=message||'コピーした画像・文章・URLを貼り付けてください。'
+ // Prefer another direct native gesture over requiring a long press.
+ // Manual system paste stays available for unsupported formats and browsers.
+ const canRetry=!!(captureRetry&&appleTouchClipboard()&&navigator.clipboard?.readText)
+ if(captureRetry)captureRetry.hidden=!canRetry
+ captureMessage.textContent=canRetry?'「文字をペースト」で直接取り込めます。画像や読み取り不可の場合は入力欄にペーストしてください。':(message||'コピーした画像・文章・URLを貼り付けてください。')
  if(!captureDialog.open){captureText.value='';captureSave.hidden=true;captureDialog.showModal()}
- captureText.focus()
+ if(canRetry)captureRetry.focus();else captureText.focus()
 }
 let clipboardBusy=false
-async function readClipboard(){
+async function readClipboardText(){
+ if(!navigator.clipboard?.readText)throw Error('text read unsupported')
+ return {files:[],html:'',uri:'',text:await navigator.clipboard.readText()}
+}
+async function readClipboard({explicit=false}={}){
  if(!navigator.clipboard)throw Error('read unsupported')
  let html='',text='',uri='',files=[]
  if(navigator.clipboard.read){
-  const items=await navigator.clipboard.read()
+  let items
+  const start=clipClock()
+  try{items=await navigator.clipboard.read()}
+  catch(error){
+   // iOS may reject the richer API immediately without showing the system
+   // paste menu. Try the text API only while the same explicit gesture is
+   // still active, never after a user dismisses a permission prompt.
+   if(explicit&&appleTouchClipboard()&&navigator.clipboard.readText&&error?.name!=='AbortError'&&clipClock()-start<160&&navigator.userActivation?.isActive!==false){
+    return readClipboardText()
+   }
+   throw error
+  }
   for(const item of items){
    const type=item.types.find(t=>/^image\//i.test(t))
    if(type){try{files.push(await item.getType(type));continue}catch{}}
@@ -936,24 +958,44 @@ async function readClipboard(){
    if(!text&&item.types.includes('text/plain'))try{text=await (await item.getType('text/plain')).text()}catch{}
    if(!uri&&item.types.includes('text/uri-list'))try{uri=await (await item.getType('text/uri-list')).text()}catch{}
   }
- }else if(navigator.clipboard.readText)text=await navigator.clipboard.readText()
+ }else if(navigator.clipboard.readText)return readClipboardText()
  else throw Error('read unsupported')
  return {files,html,text,uri}
 }
 async function fromClipboard(options={},prepared=null){
  if(editor.open||guide.open||captureDialog.open||gesture||clipboardBusy||!boardReady)return false
- clipboardBusy=true;stopBoardGlide()
- capture.classList.add('is-reading')
+ clipboardBusy=true
+ // Start the browser's read in the actual click/release, before rendering,
+ // focusing another element or awaiting unrelated work.
  try{
-  const content=prepared?await prepared:await readClipboard()
+  const request=prepared||readClipboard({explicit:true})
+  stopBoardGlide()
+  capture.classList.add('is-reading')
+  const content=await request
   if(!content)throw Error('read unavailable')
-  if(content.files.length||content.html||content.text||content.uri)return await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})
+  if(hasClipContent(content))return await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})
   statusText.textContent='クリップボードが空です'
  }catch{openCapture('読み取りが許可されない場合は、入力欄にペーストするとそのまま追加します。',options)}
  finally{clipboardBusy=false;capture.classList.remove('is-reading')}
  return false
 }
 captureCancel.onclick=()=>captureDialog.close()
+if(captureRetry)captureRetry.onclick=async()=>{
+ if(captureFallbackBusy||clipboardBusy||!captureDialog.open)return
+ clipboardBusy=true
+ captureRetry.disabled=true
+ try{
+  const content=await readClipboardText()
+  if(!captureDialog.open)return
+  if(hasClipContent(content)){await finishCapturePaste(content);return}
+  captureMessage.textContent='文字やURLが見つかりません。画像などは入力欄からペーストできます。'
+ }catch{
+  captureMessage.textContent='iOSが直接の読み取りを許可しませんでした。入力欄からペーストしてください。'
+ }finally{
+  clipboardBusy=false;captureRetry.disabled=false
+  if(captureDialog.open)captureText.focus()
+ }
+}
 async function finishCapturePaste(content){
  if(captureFallbackBusy||!captureDialog.open)return false
  captureFallbackBusy=true
@@ -2217,7 +2259,7 @@ function projectedDrop(p){
  const y=clamp((p.drawn?.y??p.y)+dy,rect.top+24,rect.top+main.clientHeight-(innerWidth<=760?130:100))
  return swatchSpot(x,y)
 }
-capture.oncontextmenu=e=>e.preventDefault()
+capture.oncontextmenu=e=>{if(capturePull?.detached)e.preventDefault()}
 capture.onpointerdown=e=>{
  if(e.pointerType==='touch'||e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||captureDialog.open||!boardReady)return
  ignoreClipboardClick=false
@@ -2228,8 +2270,11 @@ capture.onpointerup=e=>{
  const p=capturePull;if(e.pointerType==='touch'||!p||p.id!==e.pointerId)return
  capturePull=null;followPull(p,e)
  const action=pullAction(p)
+ // All ordinary taps, including emulated iOS mouse events, use the native
+ // click instead of potentially premature pointerup. Drags still read once
+ // in the trusted release and suppress the synthetic click.
+ if(!p.detached){ignoreClipboardClick=false;return}
  ignoreClipboardClick=true
- if(!p.detached)return fromClipboard({launch:p.origin})
  if(action==='drop'||action==='spike'){
   const drop=action==='drop'
   const options={spot:drop?projectedDrop(p):swatchSpot(),exact:drop,spiked:action==='spike',launch:p.drawn||p.origin}

@@ -368,7 +368,8 @@ article>.bundle-split svg{width:16px;height:16px;stroke-width:1.6}
 article>.bundle-split::before,article>.bundle-share::before{content:"";position:absolute;inset:-5px}
 
 /* Capture stays in the toolbar. Only the current piece of paper floats. */
-nav #capture, #quickSend{touch-action:none;-webkit-touch-callout:none}
+nav #capture{touch-action:none;-webkit-touch-callout:default}
+#quickSend{touch-action:none;-webkit-touch-callout:none}
 nav #capture.is-reading{color:#cbb18b;opacity:.7}
 .capture-flight{
  position:fixed;inset:0 auto auto 0;margin:0;height:auto;z-index:90;pointer-events:none;transform-origin:center;
@@ -430,3 +431,6 @@ article.is-flipped>.bundle-delete{top:4px}
 .capture-flight.compose-paper{min-height:44px;padding:10px 12px;max-height:190px}
 #quickComposer.is-pulling #quickText{background:#c9baa2}
 #quickComposer.is-send-ready #quickSend{background:#80694e}
+
+#captureRetry{width:100%;min-height:44px;margin:8px 0;background:var(--hardware);color:var(--ivory);border-radius:8px}
+#captureRetry[hidden]{display:none}
