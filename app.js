@@ -46,7 +46,8 @@ const syncDialog=document.querySelector('#cloudDialog')
 const bundlesEnabled=true
 const activeArrivals=new Map()
 let bundles=[]
-const copyBundles=()=>bundles.map(g=>({ids:[...g.ids],open:!!g.open,...(g.open&&Number.isFinite(g.fanAngle)?{fanAngle:g.fanAngle}:{}),...(g.home?{home:g.home.map(v=>({...v}))}:{})}))
+const FAN_MAX_ANGLE=76,FAN_CLOSE_ANGLE=12,FAN_SHAPE=1
+const copyBundles=()=>bundles.map(g=>({ids:[...g.ids],open:!!g.open,...(g.open&&g.fanShape===FAN_SHAPE?{fanShape:FAN_SHAPE}:{}),...(g.open&&Number.isFinite(g.fanAngle)?{fanAngle:g.fanAngle}:{}),...(g.home?{home:g.home.map(v=>({...v}))}:{})}))
 function ensureBundleIds(){
  if(!bundlesEnabled)return
  for(const n of notes)if(!n.id)n.id='n_'+crypto.randomUUID().replace(/-/g,'')
@@ -55,7 +56,7 @@ function cleanBundles(){
  const ids=new Set(notes.map(n=>n.id)),seen=new Set()
  bundles=bundles.filter(g=>Array.isArray(g.ids)).map(g=>{
   const members=g.ids.filter(id=>ids.has(id)&&!seen.has(id)&&(seen.add(id),true))
-  return {ids:members,open:!!g.open,...(g.open&&Number.isFinite(g.fanAngle)?{fanAngle:g.fanAngle}:{}),...(g.open&&Array.isArray(g.home)?{home:g.home.filter(v=>members.includes(v.id)).map(v=>({...v}))}:{})}
+  return {ids:members,open:!!g.open,...(g.open&&g.fanShape===FAN_SHAPE?{fanShape:FAN_SHAPE}:{}),...(g.open&&Number.isFinite(g.fanAngle)?{fanAngle:g.fanAngle}:{}),...(g.open&&Array.isArray(g.home)?{home:g.home.filter(v=>members.includes(v.id)).map(v=>({...v}))}:{})}
  }).filter(g=>g.ids.length>1)
 }
 function bundleFor(n){return bundlesEnabled?bundles.find(g=>g.ids.includes(n.id)):null}
@@ -76,11 +77,12 @@ function fanAnchor(g){
  const base=g.home?.find(v=>v.id===head.id)||head,m=cardMetrics(card,base.r||0)
  return {x:base.x+m.w/2,y:base.y+m.h/2,r:base.r||0,bottom:base.y+m.h/2+m.h*noteSize(head)/2}
 }
-function spreadBundle(g){
- const entries=fanCards(g),head=entries.at(-1)
- if(!head)return
- g.home=bundleNotes(g).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}))
- const origin=fanAnchor(g),count=entries.length,mid=(count-1)/2
+// One composition for tap-open and thumb-open. The touch point is the
+// input hinge, not a transform-origin that rotates the entire fan sideways.
+function fanLayout(g,entries=fanCards(g)){
+ const origin=fanAnchor(g)
+ if(!origin||!entries.length)return null
+ const count=entries.length,mid=(count-1)/2
  const span=Math.min(64,Math.max(18,(count-1)*13))
  const avgWidth=entries.reduce((sum,c)=>sum+cardMetrics(c,0).bw,0)/count
  // Every sheet gets a usable exposed edge (screen-space minimum), while
@@ -97,9 +99,38 @@ function spreadBundle(g){
  const t=Math.min(...placements.map(v=>v.y+v.m.h/2-v.m.bh/2)),b=Math.max(...placements.map(v=>v.y+v.m.h/2+v.m.bh/2))
  const dx=r-l<=view.r-view.l?clamp(0,view.l-l,view.r-r):0
  const dy=b-t<=view.b-view.t?clamp(0,view.t-t,view.b-b):0
- for(const v of placements){v.n.x=v.x+dx;v.n.y=v.y+dy;v.n.r=v.r}
- g.open=true
- return origin
+ return {origin,closed:entries.map(c=>{const m=cardMetrics(c);return {x:origin.x-m.w/2,y:origin.y-m.h/2,r:origin.r}}),
+  expanded:placements.map(v=>({x:v.x+dx,y:v.y+dy,r:v.r}))}
+}
+function fanProgress(angle){return clamp(Math.abs(angle)/FAN_MAX_ANGLE,0,1)}
+function fanShapePose(layout,i,angle){
+ const t=fanProgress(angle),a=layout.closed[i],b=layout.expanded[i]
+ return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,r:a.r+(b.r-a.r)*t}
+}
+function applyFanShape(g,entries,angle){
+ const layout=fanLayout(g,entries)
+ if(!layout)return null
+ for(let i=0;i<entries.length;i++)Object.assign(entries[i].note,fanShapePose(layout,i,angle))
+ g.open=true;g.fanAngle=angle;g.fanShape=FAN_SHAPE
+ return layout.origin
+}
+function spreadBundle(g){
+ const entries=fanCards(g)
+ if(!entries.length)return
+ g.home=bundleNotes(g).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}))
+ return applyFanShape(g,entries,FAN_MAX_ANGLE)
+}
+// Older gesture-open bundles may be persisted as a sideways radial fan.
+// Upgrade only those layouts once; preserve their saved closed positions.
+function normalizeLegacyOpenFans(){
+ for(const g of bundles){
+  if(!g.open||!g.home||g.fanShape===FAN_SHAPE)continue
+  const entries=fanCards(g)
+  if(Number.isFinite(g.fanAngle)){
+   applyFanShape(g,entries,Math.sign(g.fanAngle||1)*clamp(Math.abs(g.fanAngle),FAN_CLOSE_ANGLE,FAN_MAX_ANGLE))
+   for(const c of entries)position(c,c.note)
+  }else{g.fanAngle=FAN_MAX_ANGLE;g.fanShape=FAN_SHAPE}
+ }
 }
 function closeFan(g){
  for(const n of bundleNotes(g)){
@@ -107,7 +138,7 @@ function closeFan(g){
   if(v){n.x=v.x;n.y=v.y;if(v.r===undefined)delete n.r;else n.r=v.r}
   flippedCards.delete(n.id)
  }
- g.open=false;delete g.home;delete g.fanAngle
+ g.open=false;delete g.home;delete g.fanAngle;delete g.fanShape
 }
 function animateFanOpen(ids,origin){
  if(!origin||reducedMotion())return
@@ -684,6 +715,7 @@ request.onsuccess=()=>{
    }
   }
   transform()
+  normalizeLegacyOpenFans()
   boardReady=true
   cloudSync?.init(read.result?.cloud,!read.result)
   persist()
@@ -2036,10 +2068,9 @@ function clearCardGesture(g){
  else if(g.card)restorePaper(g.card)
  if(g.changed)persist()
 }
-// A thumb holds a physical hinge on the paper. Only the other thumb's
-// angular movement drives the fan; radial movement does not change it.
-// The renderer shares this point across the sheets even at different sizes.
-const FAN_MAX_ANGLE=76,FAN_CLOSE_ANGLE=12
+// The holding thumb fixes the input hinge. The sweeping thumb controls
+// spread amount by angle, while every sheet follows the same balanced
+// horizontal fan composition as the tap-open state.
 function angleFanGroup(g){
  if(!g?.card||g.pickedIds?.size||g.collectTap)return null
  if(!['press','hold','swipe','spike','pan','fan-touch','fan-rest','fan-scrub','fan-blocked','fan-pull'].includes(g.mode))return null
@@ -2067,56 +2098,44 @@ function nearbyFanAnchor(g,candidate,point){
  return nearest?{group,card:nearest}:null
 }
 function angleBetween(p,q){return Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI}
-function fanPivotFor(card,point){
- const rect=main.getBoundingClientRect(),n=card.note,m=cardMetrics(card),r=(n.r||0)*Math.PI/180
- const x=(point.x-rect.left-X)/z,y=(point.y-rect.top-Y)/z
- const dx=x-(n.x+m.w/2),dy=y-(n.y+m.h/2),size=noteSize(n)
- // Use the exact contact, rather than clamping it to a nearby corner.
- return {x,y,u:.5+(dx*Math.cos(r)+dy*Math.sin(r))/(m.w*size),v:.5+(-dx*Math.sin(r)+dy*Math.cos(r))/(m.h*size)}
-}
-function angleFanPose(g,c,i,angle){
- const m=cardMetrics(c),s=noteSize(c.note),p=g.pivot
- const r=g.baseR+angle*i/Math.max(1,g.cards.length-1),a=r*Math.PI/180
- const dx=(.5-p.u)*m.w*s,dy=(.5-p.v)*m.h*s
- return {x:p.x+dx*Math.cos(a)-dy*Math.sin(a)-m.w/2,y:p.y+dx*Math.sin(a)+dy*Math.cos(a)-m.h/2,r}
-}
 function startAngleFan(group,previous){
  clearHold()
  const [[pivotId,currentPivot],[driverId,driverPoint]]=[...points.entries()]
  const pivotPoint=previous.pivotPoint||currentPivot
- const cards=fanCards(group),head=cards.at(-1),wasOpen=group.open
- const baseR=group.home?.find(v=>v.id===head.note.id)?.r??(wasOpen?cards[0].note.r||0:head.note.r||0)
- // Older tap-open fans have no recorded angle; their current rotations
- // supply it. Initial residuals preserve their precise current layout.
- const startAngle=wasOpen?(group.fanAngle??((head.note.r||0)-(cards[0].note.r||0)||32)):0
- const g={mode:'fan-angle',group,cards,wasOpen,pivotId,driverId,pivotPoint:{...pivotPoint},pivot:fanPivotFor(previous.card,pivotPoint),
-  baseR,anchorId:previous.card.note.id,startAngle,angle:startAngle,sign:Math.sign(startAngle),lastTheta:Math.hypot(driverPoint.x-pivotPoint.x,driverPoint.y-pivotPoint.y)>=10?angleBetween(pivotPoint,driverPoint):null,pending:0,offsets:[],before:groupState()}
+ const cards=fanCards(group),wasOpen=group.open
+ const startAngle=wasOpen?(group.fanAngle??FAN_MAX_ANGLE):0
+ const g={mode:'fan-angle',group,cards,wasOpen,pivotId,driverId,pivotPoint:{...pivotPoint},
+  anchorId:previous.card.note.id,startAngle,angle:startAngle,sign:Math.sign(startAngle),lastTheta:Math.hypot(driverPoint.x-pivotPoint.x,driverPoint.y-pivotPoint.y)>=10?angleBetween(pivotPoint,driverPoint):null,offsets:[],before:groupState()}
  if(previous.mode==='hold')finishHeld(previous,false)
  else if(previous.mode==='swipe')settleSwipe(previous,false)
  else if(previous.mode==='spike')finishSpike(previous,false)
  else if(previous.mode==='fan-scrub')finishFanScrub(previous)
  else if(previous.mode==='fan-pull')finishFanPull(previous,true)
  if(previous.changed)persist()
+ g.layout=fanLayout(group,cards)
  for(let i=0;i<cards.length;i++){
   const c=cards[i],n=c.note
   clearSettle(c);paperFor(c).anchor=null;restorePaper(c,false)
-  const ideal=angleFanPose(g,c,i,startAngle)
+  const ideal=fanShapePose(g.layout,i,startAngle)
   g.offsets.push(wasOpen?{x:n.x-ideal.x,y:n.y-ideal.y,r:(n.r||0)-ideal.r}:{x:0,y:0,r:0})
   c.classList.add('is-angle-fan');c.style.setProperty('--angle-layer',String(i))
  }
  gesture=g;drawAngleFan(g)
 }
 function drawAngleFan(g){
- const residual=g.wasOpen?Math.min(1,Math.abs(g.angle/g.startAngle)):0
+ const t=fanProgress(g.angle),start=fanProgress(g.startAngle)
+ // If the viewport or individual card dimensions changed, preserve the
+ // exact starting pose, then smoothly converge on the common fan shape.
+ const residual=g.wasOpen?(t<=start?(start?t/start:0):(start<1?(1-t)/(1-start):0)):0
  for(let i=0;i<g.cards.length;i++){
-  const c=g.cards[i],p=paperFor(c),v=angleFanPose(g,c,i,g.angle),o=g.offsets[i]
-  Object.assign(p,{x:v.x+o.x*residual,y:v.y+o.y*residual,r:v.r+o.r*residual,a:1,s:1,b:0,mx:0,my:0,drive:0})
+  const c=g.cards[i],p=paperFor(c),v=fanShapePose(g.layout,i,g.angle),o=g.offsets[i]
+  const a=i===g.cards.length-1?1:clamp(t*12,0,1)
+  Object.assign(p,{x:v.x+o.x*residual,y:v.y+o.y*residual,r:v.r+o.r*residual,a,s:1,b:0,mx:0,my:0,drive:0})
+  c.classList.toggle('is-fan-spreading',t>.03)
   drawPaper(p)
  }
 }
 function updateAngleFan(g,id){
- // Left thumb is an anchor, not a second zoom/pan handle. Its tiny
- // involuntary movements cannot shift or rotate the board or the fan.
  if(id!==g.driverId)return
  const p=points.get(g.driverId)
  if(!p)return
@@ -2125,17 +2144,14 @@ function updateAngleFan(g,id){
  if(g.lastTheta===null){g.lastTheta=theta;return}
  const delta=((theta-g.lastTheta+540)%360)-180
  g.lastTheta=theta
- if(!g.sign){
-  g.pending+=delta
-  if(Math.abs(g.pending)<2)return
-  g.sign=Math.sign(g.pending);g.angle=g.pending;g.pending=0
- }else g.angle+=delta
- // Clamp each increment: reversing at the limit immediately closes.
- g.angle=g.sign*clamp(g.sign*g.angle,0,FAN_MAX_ANGLE)
+ // Do not let a tiny initial motion lock a closed stack into the wrong
+ // opening direction. Either arc reveals the exact same fan. Once open,
+ // reversing the arc closes it smoothly, without flipping orientation.
+ g.angle=g.sign?g.sign*clamp(g.sign*(g.angle+delta),0,FAN_MAX_ANGLE):clamp(g.angle+delta,-FAN_MAX_ANGLE,FAN_MAX_ANGLE)
  drawAngleFan(g)
 }
 function finishAngleFan(g,cancelled){
- for(const c of g.cards){c.classList.remove('is-angle-fan');c.style.removeProperty?.('--angle-layer')}
+ for(const c of g.cards){c.classList.remove('is-angle-fan','is-fan-spreading');c.style.removeProperty?.('--angle-layer')}
  if(cancelled||!bundles.includes(g.group)||Math.abs(g.angle-g.startAngle)<.5||(!g.wasOpen&&Math.abs(g.angle)<FAN_CLOSE_ANGLE)){
   for(const c of g.cards)restorePaper(c,false)
   return
@@ -2149,7 +2165,7 @@ function finishAngleFan(g,cancelled){
    for(const other of bundles)if(other!==g.group&&other.open)closeFan(other)
    g.group.home=bundleNotes(g.group).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}))
   }
-  g.group.open=true;g.group.fanAngle=g.angle
+  g.group.open=true;g.group.fanAngle=g.angle;g.group.fanShape=FAN_SHAPE
   for(const c of g.cards){const p=paperFor(c),n=c.note;n.x=p.x;n.y=p.y;n.r=p.r}
   render()
  }

@@ -129,6 +129,34 @@ async function main(){
   assert.equal(await page.evaluate(h=>JSON.stringify(JSON.parse(h).map(v=>{const n=notes.find(n=>n.id===v.id);return {id:n.id,x:n.x,y:n.y,r:n.r}}))===h,homes),true)
   assert.deepEqual(errors,[])
   console.log('PASS real browser: fan uses distinct physical angles, no card buttons, and restores its stack layout')
+  // Two actual touch contacts should reach the same DOM transforms as
+  // tapping the stack, even at a small mobile viewport.
+  const expected=await page.evaluate(()=>{
+   X=0;Y=0;z=.75
+   const g=bundles[0],n=topOf(g)
+   n.x=140;n.y=360;n.r=2
+   render();transform();toggleBundle(bundles[0])
+   const pose=fanCards(bundles[0]).map(c=>[c.note.x,c.note.y,c.note.r])
+   closeOpenFans()
+   return pose
+  })
+  await page.waitForTimeout(250)
+  const anchorBox=await page.locator('article.bundle-folded').boundingBox()
+  const thumbAnchor={x:Math.round(anchorBox.x+anchorBox.width*.25),y:Math.round(anchorBox.y+anchorBox.height*.65),id:1}
+  const thumbSweep=deg=>({x:Math.round(thumbAnchor.x+Math.sin(deg*Math.PI/180)*64),y:Math.round(thumbAnchor.y-Math.cos(deg*Math.PI/180)*64),id:2})
+  const sendTouch=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints})
+  await sendTouch('touchStart',[thumbAnchor]);await sendTouch('touchStart',[thumbAnchor,thumbSweep(0)])
+  await sendTouch('touchMove',[thumbAnchor,thumbSweep(42)])
+  assert.equal(await page.locator('article.is-angle-fan').count(),3)
+  const angles=await page.evaluate(()=>gesture.cards.map(c=>paperFor(c).r))
+  assert.ok(angles[0]<angles[1]&&angles[1]<angles[2])
+  await sendTouch('touchMove',[thumbAnchor,thumbSweep(82)]);await sendTouch('touchEnd',[])
+  await page.waitForFunction(()=>bundles[0].open)
+  assert.deepEqual(await page.evaluate(()=>fanCards(bundles[0]).map(c=>[c.note.x,c.note.y,c.note.r])),expected)
+  assert.equal(await page.evaluate(()=>z),.75)
+  assert.deepEqual(errors,[])
+  console.log('PASS real two-touch browser: horizontal arc reaches exactly the same fan geometry as tapping, without rotating the whole fan or zooming')
+
 
 
 

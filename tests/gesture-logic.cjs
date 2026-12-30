@@ -763,7 +763,7 @@ thumb=thumbAt(46);move(head,thumb.x,thumb.y,2)
 assert.ok(Math.abs(run('gesture.angle')-46)<.001);assert.equal(run('z'),1)
 assert.ok(run('gesture.cards.every(c=>c.classList.contains("is-angle-fan"))'))
 assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),initialFanLayout)
-assert.ok(run(`gesture.cards.every(c=>{const p=paperFor(c),g=gesture,a=p.r*Math.PI/180,s=noteSize(c.note),m=cardMetrics(c),dx=(g.pivot.u-.5)*m.w*s,dy=(g.pivot.v-.5)*m.h*s;return Math.hypot(p.x+m.w/2+dx*Math.cos(a)-dy*Math.sin(a)-g.pivot.x,p.y+m.h/2+dx*Math.sin(a)+dy*Math.cos(a)-g.pivot.y)<.0001})`))
+assert.ok(run(`(()=>{const ps=gesture.cards.map(paperFor),origin=gesture.layout.origin;return ps.every((p,i)=>i===0||(p.x+p.w/2>ps[i-1].x+ps[i-1].w/2&&p.r>ps[i-1].r))&&Math.abs((ps[0].r+ps.at(-1).r)/2-origin.r)<.0001})()`))
 move(head,hinge.x+3,hinge.y+2,1);assert.ok(Math.abs(run('gesture.angle')-46)<.001)
 thumb=thumbAt(30);move(head,thumb.x,thumb.y,2);assert.ok(Math.abs(run('gesture.angle')-30)<.001)
 up(head,thumb.x,thumb.y,2);assert.equal(run('bundles[0].open'),true);assert.ok(Math.abs(run('bundles[0].fanAngle')-30)<.001)
@@ -779,7 +779,39 @@ thumb=thumbAt(30);down(fanA,hinge.x,hinge.y,1);down(fanB,thumb.x,thumb.y,2)
 thumb=thumbAt(0);move(fanB,thumb.x,thumb.y,2);assert.ok(Math.abs(run('gesture.angle'))<.001)
 up(fanB,thumb.x,thumb.y,2);up(fanA,hinge.x,hinge.y,1);finishAnimations()
 assert.equal(run('bundles[0].open'),false);assert.equal(run('z'),1);assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),initialFanLayout)
-console.log('PASS physical common hinge, direct clockwise opening, reversal, regrip, cancellation and counterclockwise closing to exact saved layout')
+console.log('PASS balanced horizontal fan, direct clockwise opening, reversal, regrip, cancellation and counterclockwise closing to exact saved layout')
+// At full spread, a left or right thumb arc must produce identical
+// positions and orientations to the existing tap-open design, not a radial
+// rotation about the user's contact (the visual regression in v39).
+{
+ const seed=()=>{init(.8);run("notes=samples.map(n=>({...n}));notes[0].size=.9;notes[1].size=1.1;notes[4].size=.85;render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")}
+ const shape=()=>run("JSON.stringify(fanCards(bundles[0]).map(c=>[c.note.x,c.note.y,c.note.r,noteSize(c.note)]))")
+ seed();run('toggleBundle(bundles[0])');finishAnimations();const tap=shape()
+ for(const sign of [-1,1]){
+  seed()
+  const c=elements.board.children.find(e=>e.classList.contains('bundle-folded')),a={x:100,y:310}
+  const pos=deg=>({x:a.x+Math.sin(deg*Math.PI/180)*90,y:a.y-Math.cos(deg*Math.PI/180)*90})
+  let b=pos(0)
+  down(c,a.x,a.y,1);down(main,b.x,b.y,2)
+  // An initial tremor in the opposite direction must not lock the gesture.
+  b=pos(-sign*3);move(main,b.x,b.y,2)
+  b=pos(sign*40);move(main,b.x,b.y,2)
+  assert.ok(Math.abs(run('gesture.angle')-sign*40)<.0001)
+  const p=run('gesture.cards.map(c=>{const p=paperFor(c);return [p.x+p.w/2,p.r]})')
+  assert.ok(p.every((a,i)=>!i||a[0]>p[i-1][0]&&a[1]>p[i-1][1]))
+  b=pos(sign*80);move(main,b.x,b.y,2);up(main,b.x,b.y,2);up(c,a.x,a.y,1);finishAnimations()
+  assert.equal(shape(),tap);assert.equal(run('z'),.8);assert.equal(run('bundles[0].fanShape'),1)
+  const t=JSON.parse(tap);assert.ok(t[0][2]<t.at(-1)[2])
+ }
+ console.log('PASS both sweep directions and tap share exactly the same full-width symmetrical fan, mixed cards and sizes included')
+ seed()
+ run("(()=>{const g=bundles[0];g.home=bundleNotes(g).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}));g.open=true;g.fanAngle=-76;bundleNotes(g).forEach((n,i)=>{n.x=-i*20;n.y=i*35;n.r=-i*12});render();normalizeLegacyOpenFans()})()")
+ assert.equal(shape(),tap)
+ run('render()');assert.equal(shape(),tap)
+ console.log('PASS persisted v39 radial fan migrates to the horizontal fan while preserving its closed home layout')
+}
+// Restore the original three-card fixture for the one-finger fan tests.
+init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
 head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));down(head);up(head,200,200);finishAnimations()
 fanA=elements.board.children.find(e=>e.note===run('notes[0]'))
 const rim=run("(()=>{const n=notes[0],c=fanCards(bundles[0])[0],a=n.r*Math.PI/180,m=cardMetrics(c),dy=-m.h*.43*noteSize(n);return {x:X+n.x+m.w/2-Math.sin(a)*dy,y:60+Y+n.y+m.h/2+Math.cos(a)*dy}})()")
