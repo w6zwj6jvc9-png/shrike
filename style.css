@@ -444,6 +444,6 @@ article.bundle-folded.is-fan-closing{z-index:calc(24 + var(--angle-layer,0))}
 nav.is-bundle-drag #splitDrop{right:50%;border-radius:inherit;border-top-right-radius:7px;border-bottom-right-radius:7px;margin-right:3px}
 nav.is-bundle-drag #shareDrop{left:50%;border-radius:inherit;border-top-left-radius:7px;border-bottom-left-radius:7px;margin-left:3px}
 
-/* The same horizontal fan appears continuously under a two-thumb arc. */
+/* A two-touch pull exposes the hidden sheets while the chain extends. */
 article.is-angle-fan{visibility:visible!important;pointer-events:none!important;z-index:calc(24 + var(--angle-layer,0))!important}
 article.bundle-folded.is-angle-fan.is-fan-spreading{--paper-shadow:1px 2px 4px #18141046}

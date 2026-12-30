@@ -598,12 +598,12 @@ const beforeFan=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
 assert.ok(!head.children.some(c=>c.classList?.contains('bundle-toggle')))
 down(head);up(head,200,200);assert.equal(run('bundles[0].open'),true);
 assert.equal(run('visibleCards().length'),4);assert.equal(run('bundles[0].home.length'),2);
-assert.notEqual(moving.r,target.r);assert.equal(run('fanCards(bundles[0]).every(c=>c.classList.contains("bundle-fanned"))'),true);
+assert.notEqual(moving.x,target.x);assert.equal(run('fanCards(bundles[0]).every(c=>c.classList.contains("bundle-fanned"))'),true);
 assert.equal(elements.editor.open,false);
 finishAnimations()
 down(main,40,500);up(main,40,500);assert.equal(run('visibleCards().length'),3);
 assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),beforeFan)
-console.log('PASS fan opens with individual angles and no card buttons; tapping background returns exact layout')
+console.log('PASS chain opens with individual positions and no card buttons; tapping background returns exact layout')
 head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
 swipe(head,120);assert.equal(noteCount(),2);assert.equal(run('bundles.length'),0);elements.undo.click()
 assert.equal(noteCount(),4);assert.equal(run('bundles[0].open'),false)
@@ -687,51 +687,47 @@ assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),unbundleB
 elements.undo.click();assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].open'),true)
 console.log('PASS one action dissolves the entire open bundle without deleting or rearranging anything; undo restores it')
 
-// Real thumb grips frequently place the sweeping contact outside a tiny
-// bundle. This must never enter board or card pinch, even after a hold.
+// Bundle ownership is unchanged: a second thumb on the board, including
+// at small zoom, pulls the stack rather than resizing or editing it.
 {
  init(.45);run("bundles=[{ids:[notes[2].id,notes[1].id,notes[0].id],open:false}];render()")
  const foldedHead=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
  const a=run("(()=>{const n=topOf(bundles[0]),c=fanCards(bundles[0]).at(-1),m=cardMetrics(c);return {x:X+(n.x+m.w*.3)*z,y:60+Y+(n.y+m.h*.8)*z}})()")
- const pos=(deg,d=92)=>({x:a.x+Math.sin(deg*Math.PI/180)*d,y:a.y-Math.cos(deg*Math.PI/180)*d})
- let b=pos(0)
- down(foldedHead,a.x,a.y,1);advance(180)
- move(foldedHead,a.x+4,a.y+2,1)
+ const b={x:a.x+6,y:a.y-76}
+ down(foldedHead,a.x,a.y,1);advance(180);move(foldedHead,a.x+4,a.y+2,1)
  down(main,b.x,b.y,2);assert.equal(run('gesture.mode'),'fan-angle')
- b=pos(52);move(main,b.x,b.y,2);assert.ok(run('gesture.angle')>40);assert.equal(run('z'),.45)
+ move(main,b.x+70,b.y,2);assert.ok(run('gesture.amount*z')>40);assert.equal(run('z'),.45)
  assert.ok(run('notes.every(n=>noteSize(n)===1)'))
- up(main,b.x,b.y,2);up(foldedHead,a.x+4,a.y+2,1);finishAnimations()
+ up(main,b.x+70,b.y,2);up(foldedHead,a.x+4,a.y+2,1);finishAnimations()
  assert.equal(run('bundles[0].open'),true)
- const cardAtHinge=elements.board.children.find(e=>e.note===run('notes[0]'))
- const angle=run('bundles[0].fanAngle')
- b=pos(angle);down(cardAtHinge,a.x,a.y,1);down(main,b.x,b.y,2)
- assert.equal(run('gesture.mode'),'fan-angle')
- b=pos(0);move(main,b.x,b.y,2);up(main,b.x,b.y,2);up(cardAtHinge,a.x,a.y,1);finishAnimations()
+ const c=elements.board.children.find(e=>e.note===run('notes[0]'))
+ down(c,a.x,a.y,1);down(main,b.x+70,b.y,2);assert.equal(run('gesture.mode'),'fan-angle')
+ move(main,b.x-120,b.y,2);up(main,b.x-120,b.y,2);up(c,a.x,a.y,1);finishAnimations()
  assert.equal(run('bundles[0].open'),false);assert.equal(run('z'),.45)
- console.log('PASS at 45% zoom, a second thumb on background after a hold and tremor opens and closes without resizing')
+ console.log('PASS low zoom and first-thumb tremor: linear pull and return never resize')
 }
 {
  init(.62);run("bundles=[{ids:[notes[2].id,notes[1].id,notes[0].id],open:false}];render()")
- let c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
  const a=run("(()=>{const n=topOf(bundles[0]),c=fanCards(bundles[0]).at(-1),m=cardMetrics(c);return {x:X+(n.x+m.w*.2)*z,y:60+Y+(n.y+m.h)*z+12}})()")
  down(main,a.x,a.y,1);down(c,a.x+5,a.y-68,2);assert.equal(run('gesture.mode'),'fan-angle')
- move(c,a.x+59,a.y-35,2);assert.ok(run('gesture.angle')>30)
+ move(c,a.x+59,a.y-35,2);assert.ok(run('gesture.amount*z')>30)
  cancel(c,a.x+59,a.y-35,2);up(main,a.x,a.y,1);finishAnimations()
  assert.equal(run('z'),.62);assert.equal(run('bundles[0].open'),false)
  down(main,5,400,1);down(main,180,400,2);assert.equal(run('gesture.mode'),'pinch')
  move(main,230,400,2);up(main,230,400,2);up(main,5,400,1)
  assert.ok(run('z')>.62)
- console.log('PASS a near-edge first thumb can claim the bundle; two background thumbs still zoom normally')
+ console.log('PASS near-edge first contact owns the bundle; two background contacts still zoom normally')
 }
 {
  init();run("bundles=[{ids:[notes[1].id,notes[0].id],open:false}];render()")
  const c=elements.board.children.find(e=>e.classList.contains('bundle-folded')),other=elements.board.children.find(e=>e.note===run('notes[2]'))
  down(c,140,205,1);advance(180);down(other,150,105,2)
  assert.ok(run('gesture.collectTap.fanGroup'))
- move(other,220,145,2);assert.equal(run('gesture.mode'),'fan-angle');assert.ok(run('gesture.angle')>30)
- up(other,220,145,2);up(c,140,205,1);finishAnimations()
+ move(other,220,105,2);assert.equal(run('gesture.mode'),'fan-angle');assert.ok(run('gesture.amount*z')>30)
+ up(other,220,105,2);up(c,140,205,1);finishAnimations()
  assert.equal(run('bundles[0].open'),true);assert.equal(run('bundles[0].ids.length'),2);assert.equal(run('z'),1)
- console.log('PASS a sweeping thumb starting on another card becomes a fan while held-tap collection remains available')
+ console.log('PASS moving a held secondary contact starts a chain; held-tap collection remains available')
 }
 {
  init();run("bundles=[{ids:[notes[1].id,notes[0].id],open:false}];render()")
@@ -739,124 +735,96 @@ console.log('PASS one action dissolves the entire open bundle without deleting o
  down(c,140,205,1);down(main,145,205,2)
  assert.equal(run('gesture.mode'),'fan-angle')
  assert.equal(run("(()=>{let prevented=false;preventNativeBoardZoom({cancelable:true,preventDefault(){prevented=true}});return prevented})()"),true)
- move(main,140,105,2);move(main,220,145,2);assert.ok(run('gesture.angle')>20)
- up(main,220,145,2);up(c,140,205,1);assert.equal(run('z'),1)
+ move(main,145,125,2);assert.ok(run('gesture.amount*z')>20)
+ up(main,145,125,2);up(c,140,205,1);assert.equal(run('z'),1)
  assert.equal(run("(()=>{let prevented=false;preventNativeBoardZoom({cancelable:true,preventDefault(){prevented=true}});return prevented})()"),false)
- console.log('PASS very close contacts never fall through to zoom; native Safari gesture cancellation is scoped to the board')
+ console.log('PASS even close contacts pull the chain; native Safari gesture cancellation is scoped to the board')
 }
-// A closed bundle opens on an angular sweep about the first thumb;
-// changing only the distance is deliberately not a fan gesture.
-init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
-const initialFanLayout=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
-head=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
-const hinge=run("(()=>{const n=topOf(bundles[0]),c=fanCards(bundles[0]).at(-1),a=(n.r||0)*Math.PI/180,m=cardMetrics(c),dx=-m.w*.22*noteSize(n),dy=m.h*.33*noteSize(n);return {x:X+n.x+m.w/2+dx*Math.cos(a)-dy*Math.sin(a),y:60+Y+n.y+m.h/2+dx*Math.sin(a)+dy*Math.cos(a)}})()")
-const thumbAt=(a,d=100)=>({x:hinge.x+Math.sin(a*Math.PI/180)*d,y:hinge.y-Math.cos(a*Math.PI/180)*d})
-let thumb=thumbAt(0)
-down(head,hinge.x,hinge.y,1);down(head,thumb.x,thumb.y,2);assert.equal(run('gesture.mode'),'fan-angle')
-thumb=thumbAt(0,65);move(head,thumb.x,thumb.y,2);assert.equal(run('gesture.angle'),0)
-up(head,thumb.x,thumb.y,2);move(head,hinge.x+1,hinge.y+1,1);up(head,hinge.x+1,hinge.y+1,1);finishAnimations()
-assert.equal(run('bundles[0].open'),false);assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),initialFanLayout)
-console.log('PASS pure thumb spacing never fans or zooms, and the remaining finger cannot accidentally move a card')
-thumb=thumbAt(0);down(head,hinge.x,hinge.y,1);advance(180);down(head,thumb.x,thumb.y,2)
-assert.equal(run('gesture.mode'),'fan-angle')
-thumb=thumbAt(46);move(head,thumb.x,thumb.y,2)
-assert.ok(Math.abs(run('gesture.angle')-46)<.001);assert.equal(run('z'),1)
-assert.ok(run('gesture.cards.every(c=>c.classList.contains("is-angle-fan"))'))
-assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),initialFanLayout)
-assert.ok(run(`(()=>{const ps=gesture.cards.map(paperFor),origin=gesture.layout.origin;return ps[0].x+ps[0].w/2<origin.x&&ps.slice(1).every(p=>p.x+p.w/2>=origin.x)&&ps.every((p,i)=>i===0||(p.x+p.w/2>=ps[i-1].x+ps[i-1].w/2-.0001&&p.r>=ps[i-1].r-.0001))})()`))
-move(head,hinge.x+3,hinge.y+2,1);assert.ok(Math.abs(run('gesture.angle')-46)<.001)
-thumb=thumbAt(30);move(head,thumb.x,thumb.y,2);assert.ok(Math.abs(run('gesture.angle')-30)<.001)
-up(head,thumb.x,thumb.y,2);assert.equal(run('bundles[0].open'),true);assert.ok(Math.abs(run('bundles[0].fanAngle')-30)<.001)
-assert.equal(run('gesture.mode'),'fan-rest')
-const openedFanLayout=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
-let fanA=elements.board.children.find(e=>e.note===run('notes[0]')),fanB=elements.board.children.find(e=>e.note===run('notes[2]'))
-// Re-grip without releasing the hinge, move counterclockwise and cancel.
-down(fanB,thumb.x,thumb.y,2);assert.equal(run('gesture.mode'),'fan-angle')
-thumb=thumbAt(8);move(fanB,thumb.x,thumb.y,2);assert.ok(Math.abs(run('gesture.angle')-8)<.001)
-cancel(fanB,thumb.x,thumb.y,2);up(fanA,hinge.x,hinge.y,1);finishAnimations()
-assert.equal(run('bundles[0].open'),true);assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),openedFanLayout)
-thumb=thumbAt(30);down(fanA,hinge.x,hinge.y,1);down(fanB,thumb.x,thumb.y,2)
-thumb=thumbAt(0);move(fanB,thumb.x,thumb.y,2);assert.ok(Math.abs(run('gesture.angle'))<.001)
-up(fanB,thumb.x,thumb.y,2);up(fanA,hinge.x,hinge.y,1);finishAnimations()
-assert.equal(run('bundles[0].open'),false);assert.equal(run('z'),1);assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),initialFanLayout)
-console.log('PASS one-sided packet fan, direct clockwise opening, reversal, regrip, cancellation and reverse closing to exact saved layout')
-// The hand first winds counterclockwise and then sweeps clockwise. The
-// compact packet is visibly wound back during the actual counter-stroke.
-{
- const seed=()=>{init(.8);run("notes=samples.map(n=>({...n}));notes[0].size=.9;notes[1].size=1.1;notes[4].size=.85;render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")}
- const shape=()=>run("JSON.stringify(fanCards(bundles[0]).map(c=>[c.note.x,c.note.y,c.note.r,noteSize(c.note)]))")
- seed();run('toggleBundle(bundles[0])');finishAnimations();const tap=shape()
- seed()
- let c=elements.board.children.find(e=>e.classList.contains('bundle-folded')),a={x:100,y:310}
- const pos=deg=>({x:a.x+Math.sin(deg*Math.PI/180)*90,y:a.y-Math.cos(deg*Math.PI/180)*90})
- let b=pos(0);down(c,a.x,a.y,1);down(main,b.x,b.y,2)
- b=pos(-32);move(main,b.x,b.y,2)
- assert.ok(run('gesture.angle<FAN_CLOSE_ANGLE'))
- up(main,b.x,b.y,2);up(c,a.x,a.y,1);finishAnimations()
- assert.equal(run('bundles[0].open'),false)
- // An intentional wind-up then a thumb sweep.
- b=pos(0);down(c,a.x,a.y,1);down(main,b.x,b.y,2)
- b=pos(-9);move(main,b.x,b.y,2)
- assert.ok(run('gesture.angle>8'))
- assert.ok(run('gesture.cards.every(c=>paperFor(c).r<gesture.layout.origin.r)'))
- b=pos(40);move(main,b.x,b.y,2)
- assert.ok(run('gesture.angle>40'))
- const p=run('gesture.cards.map(c=>{const p=paperFor(c);return [p.x+p.w/2,p.r]})')
- assert.ok(p.every((a,i)=>!i||a[0]>=p[i-1][0]-.0001&&a[1]>=p[i-1][1]-.0001))
- b=pos(80);move(main,b.x,b.y,2);up(main,b.x,b.y,2);up(c,a.x,a.y,1);finishAnimations()
- assert.equal(shape(),tap);assert.equal(run('z'),.8);assert.equal(run('bundles[0].fanShape'),3)
- const t=JSON.parse(tap);assert.ok(t[0][2]<t.at(-1)[2])
- console.log('PASS counterstroke alone cannot open; deliberate counterstroke then clockwise sweep reaches the same shape as tap')
- seed()
- run("(()=>{const g=bundles[0];g.home=bundleNotes(g).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}));g.open=true;g.fanAngle=-76;bundleNotes(g).forEach((n,i)=>{n.x=-i*20;n.y=i*35;n.r=-i*12});render();normalizeLegacyOpenFans()})()")
- assert.equal(shape(),tap)
- assert.equal(run('bundles[0].fanAngle'),76)
- run('render()');assert.equal(shape(),tap)
- console.log('PASS persisted older fan migrates while preserving its closed home layout')
-}
-// Kinematics: all of the still-squared packet winds back, then the rear
-// sheet stays in place while the upper packet leaves the lower sheets.
+// A straight drag follows the leading sheet pixel-for-pixel until the
+// next sheet is pulled out. Reversing a stroke takes up the same slack.
 {
  init(.8);run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")
- const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
- const a={x:150,y:300},pos=deg=>({x:a.x+Math.sin(deg*Math.PI/180)*100,y:a.y-Math.cos(deg*Math.PI/180)*100})
- const layoutOrig=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
- let b=pos(0);down(c,a.x,a.y,1);down(main,b.x,b.y,2)
+ const shape=()=>run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+ const original=shape(),c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ const a={x:150,y:300},b={x:210,y:260}
  const poses=()=>run('gesture.cards.map(c=>{const p=paperFor(c);return [p.x,p.y,p.r,p.a]})')
+ down(c,a.x,a.y,1);down(main,b.x,b.y,2);assert.equal(run('gesture.mode'),'fan-angle')
  const at0=poses()
- b=pos(-12);move(main,b.x,b.y,2);const prep=poses()
- assert.ok(prep.every((p,i)=>p[0]<at0[i][0]&&p[2]<at0[i][2]))
- assert.ok(prep.every((p,i)=>Math.abs((p[0]-at0[i][0])-(prep[0][0]-at0[0][0]))<.001))
- assert.ok(prep.slice(0,-1).every(p=>p[3]===0))
- b=pos(-8);move(main,b.x,b.y,2);const early=poses()
- assert.ok(early[0][0]===prep[0][0]);assert.ok(early.slice(1).every((p,i)=>p[0]>prep[i+1][0]))
- assert.ok(early.slice(2).every((p,i)=>Math.abs((p[0]-prep[i+2][0])-(early[1][0]-prep[1][0]))<.001))
- b=pos(10);move(main,b.x,b.y,2);const middle=poses()
- b=pos(33);move(main,b.x,b.y,2);const late=poses()
- assert.deepEqual(Array.from(middle[0]),Array.from(late[0]))
- assert.deepEqual(Array.from(middle[1]),Array.from(late[1]))
- assert.ok(late.at(-1)[0]>middle.at(-1)[0])
- // Returning across the arc collects the front before touching the rear.
- b=pos(10);move(main,b.x,b.y,2);assert.deepEqual(poses(),middle)
- b=pos(80);move(main,b.x,b.y,2);up(main,b.x,b.y,2);up(c,a.x,a.y,1);finishAnimations()
- const groupShape=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
- assert.equal(run('bundles[0].open'),true)
+ move(main,b.x+4,b.y,2);assert.equal(run('gesture.amount'),0)
+ move(main,b.x+20,b.y,2);const early=poses()
+ assert.ok(Math.abs((early.at(-1)[0]-at0.at(-1)[0])*.8-20)<.001)
+ assert.deepEqual(early.slice(0,-1).map(p=>p.slice(0,3)),at0.slice(0,-1).map(p=>p.slice(0,3)))
+ const gap=run('gesture.layout.step*z')
+ move(main,b.x+gap*1.5,b.y,2);const middle=poses()
+ assert.ok(middle.at(-2)[0]>early.at(-2)[0])
+ assert.deepEqual(middle.slice(0,-2).map(p=>p.slice(0,3)),at0.slice(0,-2).map(p=>p.slice(0,3)))
+ assert.deepEqual(Array.from(middle[0]).slice(0,3),Array.from(at0[0]).slice(0,3))
+ move(main,b.x+20,b.y,2);assert.deepEqual(poses(),early)
+ move(c,a.x+3,a.y+1,1);assert.deepEqual(poses(),early)
+ move(main,b.x+gap*1.5,b.y,2);advance(100);up(main,b.x+gap*1.5,b.y,2);finishAnimations()
+ assert.equal(run('bundles[0].open'),true);assert.equal(run('gesture.mode'),'fan-rest')
+ assert.ok(Math.abs(run('bundles[0].fanAmount*z')-gap*1.5)<.001)
+ assert.ok(run('visibleCards().length')<6);assert.equal(run('bundles[0].fanShape'),4)
+ const partial=shape()
+ // Re-grip after release with the same first contact, cancel and retry.
+ down(main,b.x+gap*1.5,b.y,2);assert.equal(run('gesture.mode'),'fan-angle')
+ move(main,b.x+gap*.5,b.y,2);cancel(main,b.x+gap*.5,b.y,2);up(c,a.x,a.y,1);finishAnimations()
+ assert.equal(shape(),partial)
  const front=run('fanCards(bundles[0]).at(-1)')
- b=pos(76);down(front,a.x,a.y,1);down(main,b.x,b.y,2)
- const opened=poses()
- b=pos(52);move(main,b.x,b.y,2);const closing=poses()
- assert.deepEqual(Array.from(closing[0]),Array.from(opened[0]))
- assert.notDeepEqual(Array.from(closing.at(-1)),Array.from(opened.at(-1)))
- b=pos(76);move(main,b.x,b.y,2);assert.deepEqual(poses(),opened)
- b=pos(45);move(main,b.x,b.y,2);cancel(main,b.x,b.y,2);up(front,a.x,a.y,1);finishAnimations()
- assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),groupShape)
- const frontAgain=run('fanCards(bundles[0]).at(-1)')
- b=pos(76);down(frontAgain,a.x,a.y,1);down(main,b.x,b.y,2)
- b=pos(-2);move(main,b.x,b.y,2);assert.equal(run('gesture.angle'),0)
- up(main,b.x,b.y,2);up(frontAgain,a.x,a.y,1);finishAnimations()
- assert.equal(run('bundles[0].open'),false);assert.equal(run('z'),.8)
- assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),layoutOrig)
- console.log('PASS whole-packet wind-up, individual release stops, front-to-back close, cancellation and exact home')
+ down(front,a.x,a.y,1);down(main,b.x,b.y,2);move(main,b.x-gap*2,b.y,2)
+ up(main,b.x-gap*2,b.y,2);up(front,a.x,a.y,1);finishAnimations()
+ assert.equal(run('bundles[0].open'),false);assert.equal(shape(),original)
+ console.log('PASS finger-exact front sheet, sequential slack, reversible partial chain, re-grip, cancellation and exact home')
+}
+// Direction is chosen by the pulling finger, not an angular sweep. The
+// saved axis and travel remain fixed if the board is zoomed before closing.
+for(const [dx,dy] of [[-110,0],[0,110],[72,-96]]){
+ init(.8);run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded')),a={x:140,y:310},b={x:190,y:260}
+ const original=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+ down(c,a.x,a.y,1);down(main,b.x,b.y,2);move(main,b.x+dx,b.y+dy,2)
+ const d=run('gesture.direction'),length=Math.hypot(dx,dy)
+ assert.ok(Math.abs(d.x-dx/length)<1e-8&&Math.abs(d.y-dy/length)<1e-8)
+ const projected=run('gesture.cards.map((c,i)=>{const p=paperFor(c),a=gesture.layout.closed[i],d=gesture.direction;return (p.x-a.x)*d.x+(p.y-a.y)*d.y})')
+ assert.ok(projected.every((v,i)=>!i||v>=projected[i-1]-.0001))
+ up(main,b.x+dx,b.y+dy,2);up(c,a.x,a.y,1);finishAnimations()
+ const persisted=run('copyBundles()[0]');assert.deepEqual(persisted.fanDirection,d)
+ run('z=.55;transform();render()')
+ assert.equal(run('fanLayout(bundles[0]).travel'),persisted.fanTravel)
+ run('closeOpenFans()');finishAnimations();assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),original)
+}
+console.log('PASS left, vertical and diagonal spread; stored direction and spacing survive zoom and closing')
+// A quick linear flick is distinct from a slow partial pull.
+{
+ init();run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ const a={x:150,y:300},b={x:190,y:250}
+ down(c,a.x,a.y,1);down(main,b.x,b.y,2);advance(18);move(main,b.x+31,b.y,2);advance(7);up(main,b.x+31,b.y,2);up(c,a.x,a.y,1)
+ assert.equal(run('bundles[0].fanAmount'),run('bundles[0].fanTravel'));finishAnimations()
+ assert.equal(run('visibleCards().length'),6)
+ const front=run('fanCards(bundles[0]).at(-1)')
+ down(front,a.x,a.y,1);down(main,b.x,b.y,2);advance(18);move(main,b.x-31,b.y,2);advance(7);up(main,b.x-31,b.y,2);up(front,a.x,a.y,1);finishAnimations()
+ assert.equal(run('bundles[0].open'),false)
+ console.log('PASS short quick flick extends fully; short quick reverse flick gathers fully')
+}
+{
+ init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
+ run("(()=>{const g=bundles[0];g.home=bundleNotes(g).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}));g.open=true;g.fanAngle=-76;bundleNotes(g).forEach((n,i)=>{n.x=-i*20;n.y=i*35;n.r=-i*12});render();normalizeLegacyOpenFans()})()")
+ assert.equal(run('bundles[0].fanShape'),4);assert.equal(run('bundles[0].fanAmount'),run('bundles[0].fanTravel'))
+ run('closeOpenFans()');finishAnimations();assert.equal(run('bundles[0].open'),false)
+ console.log('PASS legacy angular fan migrates to chain and can still close')
+}
+// Vertical chain uses horizontal extraction, while along-chain movement
+// browses sheets without arming swipe-to-delete.
+{
+ init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ down(c,140,205,1);down(main,190,160,2);move(main,190,420,2);up(main,190,420,2);up(c,140,205,1);finishAnimations()
+ const member=run('fanCards(bundles[0])[0]')
+ down(member,180,240);move(member,180,296);assert.equal(run('gesture.mode'),'fan-scrub')
+ move(member,247,296);assert.equal(run('gesture.mode'),'fan-pull');assert.equal(run('gesture.pullArmed'),true)
+ up(member,247,296);finishAnimations();assert.equal(noteCount(),4);assert.equal(run('bundles[0].ids.length'),2)
+ console.log('PASS a vertical chain browses along its axis and extracts across it without deletion')
 }
 // Restore the original three-card fixture for the one-finger fan tests.
 init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")

@@ -118,7 +118,7 @@ async function main(){
   const fanned=page.locator('article.bundle-fanned')
   assert.equal(await fanned.count(),3)
   const fanGeometry=await fanned.evaluateAll(els=>els.map(el=>({r:el.note.r,rect:el.getBoundingClientRect().toJSON(),size:el.note.size||1,buttons:[...el.querySelectorAll('button')].filter(b=>!b.classList.contains('card-corner')).length})))
-  assert.equal(new Set(fanGeometry.map(g=>g.r)).size,3)
+  assert.equal(new Set(fanGeometry.map(g=>g.rect.x)).size,3)
   assert.ok(fanGeometry.every(g=>g.buttons===0&&g.rect.width>0&&g.rect.height>0))
   assert.equal(await page.locator('#splitDrop').isVisible(),false)
   const homes=await page.evaluate(()=>JSON.stringify(bundles[0].home))
@@ -128,7 +128,7 @@ async function main(){
   assert.equal(await page.locator('article.bundle-folded').count(),1)
   assert.equal(await page.evaluate(h=>JSON.stringify(JSON.parse(h).map(v=>{const n=notes.find(n=>n.id===v.id);return {id:n.id,x:n.x,y:n.y,r:n.r}}))===h,homes),true)
   assert.deepEqual(errors,[])
-  console.log('PASS real browser: fan uses distinct physical angles, no card buttons, and restores its stack layout')
+  console.log('PASS real browser: chain uses distinct positions, no card buttons, and restores its stack layout')
   // Two actual touch contacts should reach the same DOM transforms as
   // tapping the stack, even at a small mobile viewport.
   const expected=await page.evaluate(()=>{
@@ -143,22 +143,24 @@ async function main(){
   await page.waitForTimeout(250)
   const anchorBox=await page.locator('article.bundle-folded').boundingBox()
   const thumbAnchor={x:Math.round(anchorBox.x+anchorBox.width*.25),y:Math.round(anchorBox.y+anchorBox.height*.65),id:1}
-  const thumbSweep=deg=>({x:Math.round(thumbAnchor.x+Math.sin(deg*Math.PI/180)*64),y:Math.round(thumbAnchor.y-Math.cos(deg*Math.PI/180)*64),id:2})
+  const thumbStart={x:thumbAnchor.x+5,y:thumbAnchor.y-54,id:2}
+  const pull=dx=>({...thumbStart,x:thumbStart.x+dx})
   const sendTouch=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints})
-  await sendTouch('touchStart',[thumbAnchor]);await sendTouch('touchStart',[thumbAnchor,thumbSweep(0)])
-  await sendTouch('touchMove',[thumbAnchor,thumbSweep(-12)])
-  assert.equal(await page.evaluate(()=>gesture.angle<FAN_CLOSE_ANGLE),true)
-  assert.ok(await page.evaluate(()=>gesture.cards.every(c=>paperFor(c).r<gesture.layout.origin.r)))
-  await sendTouch('touchMove',[thumbAnchor,thumbSweep(54)])
+  await sendTouch('touchStart',[thumbAnchor]);await sendTouch('touchStart',[thumbAnchor,thumbStart])
+  await sendTouch('touchMove',[thumbAnchor,pull(20)])
   assert.equal(await page.locator('article.is-angle-fan').count(),3)
-  const angles=await page.evaluate(()=>gesture.cards.map(c=>paperFor(c).r))
-  assert.ok(angles[0]<angles[1]&&angles[1]<angles[2])
-  await sendTouch('touchMove',[thumbAnchor,thumbSweep(82)]);await sendTouch('touchEnd',[])
+  const first=await page.evaluate(()=>({amount:gesture.amount*z,positions:gesture.cards.map((c,i)=>paperFor(c).x-gesture.layout.closed[i].x)}))
+  assert.ok(Math.abs(first.amount-20)<1)
+  assert.ok(first.positions[0]===0&&first.positions[1]===0&&first.positions[2]>0)
+  const travel=await page.evaluate(()=>gesture.layout.travel*z)
+  await sendTouch('touchMove',[thumbAnchor,pull(Math.ceil(travel)+2)])
+  await sendTouch('touchEnd',[])
   await page.waitForFunction(()=>bundles[0].open)
   assert.deepEqual(await page.evaluate(()=>fanCards(bundles[0]).map(c=>[c.note.x,c.note.y,c.note.r])),expected)
   assert.equal(await page.evaluate(()=>z),.75)
   assert.deepEqual(errors,[])
-  console.log('PASS real two-touch browser: wind-up and clockwise arc reach exactly the same fan geometry as tapping, without rotating the whole fan or zooming')
+  console.log('PASS real two-touch browser: straight pull initially moves only the leading sheet, reaches tap geometry without zooming')
+
 
 
 
