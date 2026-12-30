@@ -780,7 +780,7 @@ function render(){
    const spike=add('span');spike.className='spike-mark'
    spike.setAttribute('aria-label','刺して保存')
   }
-  if(flipEnabled&&!folded(n)){
+  if(flipEnabled&&!folded(n)&&!group?.open){
    installCorner(el)
   }
   if(activeArrivals.has(n))el.classList.add('is-arriving')
@@ -1912,9 +1912,12 @@ function moveHeld(g,p,prev){
  paintHeld(g,dx,dy)
  if(!updateShareDrop(g,p)&&bundlesEnabled)indicateBundle(g)
 }
-function isFanRim(g){
- const group=g.card&&bundleFor(g.card.note)
- return group?.open&&group.home&&paperFor(g.card).anchor?.y<.23
+// An expanded fan owns its entire touch surface. It never enters the
+// normal swipe-to-delete, swipe-to-spike, hold-to-move or board pan modes.
+const FAN_PULL_THRESHOLD=44
+function openFanFor(card){
+ const group=card&&bundleFor(card.note)
+ return group?.open?group:null
 }
 function updateFanScrub(g,point){
  const rect=main.getBoundingClientRect(),worldX=(point.x-rect.left-X)/z
@@ -1932,7 +1935,72 @@ function finishFanScrub(g){
  g.preview=null
 }
 function startFanScrub(g,p){
- clearHold();restorePaper(g.card);g.mode='fan-scrub';g.fanGroup=bundleFor(g.card.note);updateFanScrub(g,p)
+ restorePaper(g.card);g.mode='fan-scrub';g.scrubAnchor={...p};updateFanScrub(g,p)
+}
+function startFanPull(g,card,origin,p){
+ if(g.preview&&g.preview!==card)finishFanScrub(g)
+ if(g.card!==card)restorePaper(g.card)
+ g.preview=null
+ const paper=paperFor(card),q=pivotCorrection(paper)
+ clearSettle(card)
+ paper.x+=q.x;paper.y+=q.y;paper.anchor=null
+ g.mode='fan-pull';g.pullCard=card;g.pullFrom={point:{...origin},x:paper.x,y:paper.y,r:paper.r}
+ g.pullArmed=false
+ card.classList.add('is-lifted')
+ updateFanPull(g,p)
+}
+function updateFanPull(g,p){
+ const card=g.pullCard,paper=paperFor(card),base=g.pullFrom
+ const dx=p.x-base.point.x,dy=p.y-base.point.y
+ if(!g.pullArmed&&-dy>=FAN_PULL_THRESHOLD)g.pullArmed=true
+ else if(g.pullArmed&&Math.hypot(dx,dy)<FAN_PULL_THRESHOLD*.55)g.pullArmed=false
+ // Before the extraction threshold, resist sideways movement. Once pulled
+ // clear, the paper follows the finger exactly in both axes.
+ const progress=g.pullArmed?1:clamp(-dy/FAN_PULL_THRESHOLD,0,1)
+ const x=dx*(.30+.70*progress),y=g.pullArmed?dy:Math.min(0,dy)
+ paper.x=base.x+x/z;paper.y=base.y+y/z;paper.r=base.r
+ paper.s=1+(materialFor(card.note).lift-1)*progress
+ paper.a=1;paper.b=0;paper.mx=paper.my=0
+ card.classList.toggle('is-fan-extracted',g.pullArmed)
+ drawPaper(paper)
+}
+function finishFanPull(g,cancelled){
+ const card=g.pullCard,n=card.note,paper=paperFor(card)
+ card.classList.remove('is-fan-extracted','is-lifted','is-pressed')
+ if(cancelled||!g.pullArmed||!notes.includes(n)){
+  aimPaper(paper,restingPaper(card),'fan');return
+ }
+ // No permanent move, group change, or deletion happens before a
+ // deliberate outward pull is released. Returning to the fan cancels.
+ remember(groupState())
+ n.x=paper.x;n.y=paper.y
+ const original=bundleFor(n)?.home?.find(v=>v.id===n.id)
+ if(original){if(original.r===undefined)delete n.r;else n.r=original.r}
+ detachFrom(n);notes.splice(notes.indexOf(n),1);notes.push(n)
+ render();persist()
+}
+function followOpenFan(g,p){
+ const dx=p.x-g.start.x,dy=p.y-g.start.y
+ if(g.mode==='fan-touch'){
+  if(Math.hypot(dx,dy)<SLOP)return
+  if(-dy>=SLOP&&-dy>=Math.abs(dx)*1.25){startFanPull(g,g.card,g.start,p);return}
+  if(Math.abs(dx)>=SLOP&&Math.abs(dx)>=Math.abs(dy)*.88){startFanScrub(g,p);return}
+  if(dy>=SLOP&&dy>Math.abs(dx)){g.mode='fan-blocked';restorePaper(g.card)}
+ }else if(g.mode==='fan-scrub'){
+  const from=g.scrubAnchor,tx=p.x-from.x,ty=p.y-from.y
+  // Select a sheet by sliding, then pull the selected sheet upwards in the
+  // very same gesture. Horizontal movement can never arm a deletion.
+  if(-ty>=16&&-ty>=Math.abs(tx)*1.25){startFanPull(g,g.preview||g.card,from,p);return}
+  if(Math.abs(tx)>=5||ty>2){updateFanScrub(g,p);g.scrubAnchor={...p}}
+ }else if(g.mode==='fan-pull')updateFanPull(g,p)
+}
+function isOpenFanGesture(g){return !!g&&['fan-touch','fan-scrub','fan-pull','fan-blocked'].includes(g.mode)}
+function finishOpenFan(g,e,cancelled){
+ if(!cancelled)followOpenFan(g,point(e))
+ if(g.mode==='fan-pull'){finishFanPull(g,cancelled);return}
+ if(g.mode==='fan-scrub'){finishFanScrub(g);return}
+ if(g.mode==='fan-touch'&&!cancelled&&e.timeStamp-g.pressedAt<TAP_RELEASE_MS&&Math.hypot(e.clientX-g.start.x,e.clientY-g.start.y)<SLOP){tapCard(g);return}
+ restorePaper(g.card)
 }
 function tapCard(g){
  if(folded(g.card.note)){toggleBundle(folded(g.card.note));return}
@@ -1948,6 +2016,7 @@ function clearCardGesture(g){
  else if(g.mode==='swipe')settleSwipe(g,false)
  else if(g.mode==='hold'){clearCollected(g);finishHeld(g)}
  else if(g.mode==='fan-scrub')finishFanScrub(g)
+ else if(g.mode==='fan-pull')finishFanPull(g,true)
  else if(g.card)restorePaper(g.card)
  if(g.changed)persist()
 }
@@ -1973,9 +2042,8 @@ function finishFanPinch(g,cancelled){
  for(const c of g.cards)restorePaper(c)
 }
 function startPinch(candidate){
- const prev=gesture,group=prev?.mode==='press'&&prev.card&&bundleFor(prev.card.note)
- if(group?.open&&group.home&&candidate&&candidate!==prev.card&&bundleFor(candidate.note)===group){startFanPinch(group);return}
- if(gesture?.mode==='fan-scrub')finishFanScrub(gesture)
+ const prev=gesture,group=isOpenFanGesture(prev)&&prev.mode!=='fan-pull'?prev.fanGroup:null
+ if(group?.open&&candidate&&candidate!==prev.card&&bundleFor(candidate.note)===group){if(prev.mode==='fan-scrub')finishFanScrub(prev);startFanPinch(group);return}
  if(gesture?.mode==='hold'&&gesture.card){startCardPinch(gesture);return}
  clearCardGesture(gesture)
  const [x,y,d]=pair()
@@ -2049,10 +2117,10 @@ main.onpointerdown=e=>{
  if(points.size===2){startPinch(e.target.closest('article:not(.is-deleting)'));return}
  const card=e.target.closest('article:not(.is-deleting)')
  if(card){clearSettle(card);card.classList.add('is-pressed')}
- const paper=card?paperFor(card):null
+ const paper=card?paperFor(card):null,fanGroup=openFanFor(card)
  if(paper)grabAnchor(paper,p)
  gesture={
-  mode:card?'press':'pan',card,start:p,pressedAt:e.timeStamp,link:e.target.closest('a'),
+  mode:fanGroup?'fan-touch':card?'press':'pan',fanGroup,card,start:p,pressedAt:e.timeStamp,link:e.target.closest('a'),
   changed:false,panStarted:false,
   startPaper:paper?{x:paper.x,y:paper.y,r:paper.r,a:paper.a,s:paper.s,b:paper.b}:null
  }
@@ -2060,7 +2128,7 @@ main.onpointerdown=e=>{
  if(card){
   aimPaper(paper,{x:paper.x,y:paper.y,r:paper.r,a:1,s:materialFor(card.note).press},'press')
   const g=gesture
-  holdTimer=setTimeout(()=>lift(g),HOLD_MS)
+  if(!fanGroup)holdTimer=setTimeout(()=>lift(g),HOLD_MS)
  }
 }
 main.onpointermove=e=>{
@@ -2076,11 +2144,11 @@ main.onpointermove=e=>{
  }
  points.set(e.pointerId,p)
  recordMotion(g,p,e.timeStamp)
+ if(isOpenFanGesture(g)){followOpenFan(g,p);return}
  const totalX=p.x-g.start.x,totalY=p.y-g.start.y
  const distance=Math.hypot(totalX,totalY)
  if(g.mode==='press'){
   if(distance<SLOP)return
-  if(isFanRim(g)&&Math.abs(totalX)>=Math.abs(totalY)*1.05){startFanScrub(g,p);return}
   // A small ambiguous diagonal remains undecided briefly; a clearly left
   // movement is a peel, and other directions pass through to board panning.
   const left=totalX<0&&-totalX>=Math.abs(totalY)*1.02
@@ -2104,8 +2172,6 @@ main.onpointermove=e=>{
    Math.abs(totalY)>18&&Math.abs(totalY)>Math.max(1,-totalX)*1.7){
    settleSwipe(g,false);g.mode='pan';movePan(g,p,prev)
   }else followSwipe(g,p)
- }else if(g.mode==='fan-scrub'){
-  updateFanScrub(g,p)
  }else if(g.mode==='hold'){
   moveHeld(g,p,prev)
  }else if(g.mode==='pan'){
@@ -2171,7 +2237,7 @@ function endPointer(e,cancelled){
   return
  }
  gesture=null
- if(g.mode==='fan-scrub'){finishFanScrub(g);return}
+ if(isOpenFanGesture(g)){finishOpenFan(g,e,cancelled);return}
  if(!cancelled)recordMotion(g,point(e),e.timeStamp)
  if(g.mode==='spike'){
   if(!cancelled)followSpike(g,point(e))
@@ -2212,7 +2278,6 @@ function endPointer(e,cancelled){
   // A release can arrive before a final pointermove on a very fast swipe.
   const p=point(e),dx=p.x-g.start.x,dy=p.y-g.start.y
   if(Math.hypot(dx,dy)>=SLOP){
-   if(isFanRim(g)&&Math.abs(dx)>=Math.abs(dy)*1.05){startFanScrub(g,p);finishFanScrub(g);return}
    if(dx<0&&-dx>=Math.abs(dy)*1.02){
     makeTrack(g)
     followSwipe(g,p)

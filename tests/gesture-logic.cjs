@@ -610,7 +610,7 @@ assert.equal(noteCount(),4);assert.equal(run('bundles[0].open'),false)
 console.log('PASS left swipe deletes a folded bundle rather than opening it; undo restores the whole bundle')
 head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));down(head);up(head,200,200);finishAnimations()
 let member=elements.board.children.find(e=>e.note===moving);
-down(member);advance(151);move(member,800,840);up(member,800,840);finishAnimations();
+down(member);advance(220);assert.equal(run('gesture.mode'),'fan-touch');move(member,200,130);assert.equal(run('gesture.mode'),'fan-pull');move(member,800,840);up(member,800,840);finishAnimations();
 assert.equal(run('bundles.length'),0);assert.equal(noteCount(),4);
 elements.undo.click();assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].open'),true);
 console.log('PASS dragging a member out separates it; undo restores membership');
@@ -707,6 +707,28 @@ const rim=run("(()=>{const n=notes[0],c=fanCards(bundles[0])[0],a=n.r*Math.PI/18
 down(fanA,rim.x,rim.y);move(fanA,rim.x+45,rim.y);assert.equal(run('gesture.mode'),'fan-scrub');assert.ok(run('gesture.preview.classList.contains("is-fan-preview")'))
 up(fanA,rim.x+45,rim.y);finishAnimations();assert.equal(run('notes.length'),4);assert.equal(run('bundles[0].open'),true);assert.ok(!elements.board.children.some(e=>e.classList.contains('is-fan-preview')))
 console.log('PASS sliding the fan rim lifts the chosen sheet without deleting, spiking or moving the board')
+// All of the exposed sheet, not just the top edge, is isolated from the ordinary gestures.
+const isolatedFan=run('JSON.stringify({notes,bundles,X,Y,z})')
+const center=run("(()=>{const c=fanCards(bundles[0])[0],n=c.note;return {x:X+n.x+c.offsetWidth/2,y:60+Y+n.y+c.offsetHeight/2}})()")
+down(fanA,center.x,center.y);move(fanA,center.x-125,center.y);assert.equal(run('gesture.mode'),'fan-scrub');up(fanA,center.x-125,center.y);finishAnimations()
+assert.equal(run('JSON.stringify({notes,bundles,X,Y,z})'),isolatedFan)
+down(fanA,center.x,center.y);advance(320);assert.equal(run('gesture.mode'),'fan-touch');move(fanA,center.x+125,center.y);assert.equal(run('gesture.mode'),'fan-scrub');up(fanA,center.x+125,center.y);finishAnimations()
+assert.equal(run('JSON.stringify({notes,bundles,X,Y,z})'),isolatedFan)
+console.log('PASS fast swipes and slow holds anywhere on an expanded sheet only browse; never delete, spike, move or pan')
+down(fanA,center.x,center.y);move(fanA,center.x,center.y-75);assert.equal(run('gesture.pullArmed'),true)
+assert.equal(run('JSON.stringify({notes,bundles,X,Y,z})'),isolatedFan)
+move(fanA,center.x,center.y-4);assert.equal(run('gesture.pullArmed'),false);up(fanA,center.x,center.y-4);finishAnimations()
+assert.equal(run('JSON.stringify({notes,bundles,X,Y,z})'),isolatedFan)
+down(fanA,center.x,center.y);move(fanA,center.x,center.y-80);cancel(fanA,center.x,center.y-80);finishAnimations()
+assert.equal(run('JSON.stringify({notes,bundles,X,Y,z})'),isolatedFan)
+console.log('PASS an upward pull is provisional until release, and reversal or pointer cancellation restores the fan')
+down(fanA,center.x,center.y);move(fanA,center.x+30,center.y);const chosen=run('gesture.preview.note.id')
+move(fanA,center.x+30,center.y-65);assert.equal(run('gesture.mode'),'fan-pull');assert.equal(run('gesture.pullArmed'),true)
+up(fanA,center.x+30,center.y-65);finishAnimations()
+assert.equal(run('bundles[0].ids.includes('+JSON.stringify(chosen)+')'),false);assert.equal(noteCount(),4)
+elements.undo.click();assert.equal(run('JSON.stringify({notes,bundles,X,Y,z})'),isolatedFan)
+console.log('PASS scrub then pull up extracts the selected card in one continuous gesture; undo restores fan')
+
 // Full v25 UI in an independent board, ensuring old tests remain exact.
 const api=require('../card-sharing.js')
 const rearIds=['splitDrop','shareDrop','backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
