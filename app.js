@@ -262,7 +262,7 @@ const flippedCards=new Set()
 const flipEnabled=!!(sharing&&backDialog&&shareDialog)
 const shareGlyph='M12 15V3 M8 7l4-4 4 4 M7 10H4v11h16V10h-3'
 const editGlyph='M4 15v5h5L21 8l-5-5L4 15 M14 5l5 5'
-let backCurrent=null,shareSession=null
+let backCurrent=null,shareSession=null,cornerPull=null
 function controlButton(label,path,className,action){
  const btn=document.createElement('button')
  btn.type='button';btn.className='card-control '+className;btn.title=label;btn.setAttribute('aria-label',label)
@@ -273,13 +273,14 @@ function controlButton(label,path,className,action){
 function setFace(card,back){
  const n=card.note
  card.classList.toggle('is-flipped',back)
+ card.classList.toggle('is-compact-back',back&&card.offsetHeight>0&&card.offsetHeight<120)
  for(const child of card._frontContent||[]){
   child.inert=back
   child.setAttribute('aria-hidden',String(back))
  }
  card._backPanel?.remove();card._backPanel=null
  if(card._corner){
-  card._corner.title=back?'表に戻す':'裏返す'
+  card._corner.title=back?'表に戻す・深く引いて共有':'裏返す・深く引いて共有'
   card._corner.setAttribute('aria-label',card._corner.title)
   card._corner.setAttribute('aria-pressed',String(back))
  }
@@ -313,28 +314,92 @@ function flipCard(card){
   a.onfinish=()=>{if(card._flipAnimation===a)card._flipAnimation=null}
  }
 }
+// A short corner peel flips the sheet. Pull further to detach a temporary
+// copy (never the actual card), then release to share. Screen-space
+// thresholds stay usable even when the board is zoomed out.
+const cornerMotion={tap:12,flip:22,copy:54,share:92,returnMs:165}
+function cornerDirection(dx,dy){return (dx<-16||dy<-16)&&dx<Math.max(18,-dy*.35)&&dy<Math.max(18,-dx*.35)}
+function makeCornerCopy(p){
+ const card=p.card,n=card.note,ghost=quickGhost(n)
+ ghost.classList.add('share-pull-copy')
+ if(n.color)ghost.classList.add(n.color)
+ ghost.style.width=p.width+'px';ghost.style.height=p.height+'px'
+ // Clone the real front so headings, tag materials, and text layout survive.
+ if(card._frontContent?.length)ghost.replaceChildren(...card._frontContent.map(child=>child.cloneNode(true)))
+ const mark=document.createElement('span');mark.className='share-copy-mark';mark.innerHTML=icon(shareGlyph);mark.setAttribute('aria-hidden','true');ghost.append(mark)
+ p.ghost=ghost
+ if(n.type==='photo'&&!p.preparation)p.preparation=prepareShare(sharing.format([n]))
+}
+function updateCornerPull(p,e){
+ p.dx=e.clientX-p.x;p.dy=e.clientY-p.y
+ const d=Math.hypot(p.dx,p.dy),valid=cornerDirection(p.dx,p.dy)
+ p.corner.classList.toggle('corner-held',d<cornerMotion.tap||valid)
+ p.corner.style.setProperty('--corner-peel',Math.min(25,14+d*.11)+'px')
+ if(valid&&d>=cornerMotion.copy&&!p.ghost){p.seenCopy=true;makeCornerCopy(p)}
+ p.armed=valid&&d>=cornerMotion.share
+ if(!p.ghost)return
+ const amount=valid?clamp((d-cornerMotion.flip)/(cornerMotion.share-cornerMotion.flip),0,1):0
+ p.drawn={x:p.cx+p.dx*amount,y:p.cy+p.dy*amount,scale:p.scale,angle:p.angle}
+ paintQuick(p.ghost,p.drawn.x,p.drawn.y,p.drawn.scale,p.drawn.angle)
+ p.ghost.style.opacity=String(amount)
+ p.ghost.classList.toggle('is-share-ready',p.armed)
+}
+function returnCornerCopy(p){
+ const ghost=p.ghost,start=p.drawn
+ if(!ghost)return
+ if(!start||reducedMotion()){ghost.remove();return}
+ const opacity=Number(ghost.style.opacity)||0
+ let elapsed=0
+ motionEngine.add((dt,_t,real)=>{
+  elapsed+=Math.max(dt,real||0)
+  const t=clamp(elapsed/cornerMotion.returnMs,0,1),a=1-Math.pow(1-t,3)
+  paintQuick(ghost,start.x+(p.cx-start.x)*a,start.y+(p.cy-start.y)*a,p.scale,p.angle)
+  ghost.style.opacity=String(opacity*(1-a))
+  if(t>=1){ghost.remove();return false}
+  return true
+ })
+}
+function finishCornerPull(p,action='cancel',animate=true){
+ if(cornerPull===p)cornerPull=null
+ p.corner.classList.remove('corner-held')
+ p.corner.style.setProperty('--corner-peel','14px')
+ if(action==='share'){
+  p.ghost?.remove()
+  // Call Web Share directly in this release, never after an animation.
+  return shareCards([p.card.note],p.preparation)
+ }
+ p.preparation?.abort.abort()
+ if(animate)returnCornerCopy(p);else p.ghost?.remove()
+ if(action==='flip')flipCard(p.card)
+}
 function installCorner(card){
- const corner=controlButton('裏返す',null,'card-corner',()=>flipCard(card))
- let start=null
+ const corner=controlButton('裏返す・深く引いて共有',null,'card-corner',()=>flipCard(card))
  corner.onpointerdown=e=>{
-  if(e.button!==0||gesture||start)return
+  if(e.button!==0||gesture||cornerPull||capturePull||composePull||clipboardBusy||folded(card.note))return
   e.stopPropagation();e.preventDefault()
-  start={id:e.pointerId,x:e.clientX,y:e.clientY}
+  stopBoardGlide();clearSettle(card);restorePaper(card,false)
+  const r=card.getBoundingClientRect(),scale=noteSize(card.note)*z,w=card.offsetWidth,h=card.offsetHeight
+  cornerPull={card,corner,id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0,
+   cx:r.left+(r.width||w*scale)/2,cy:r.top+(r.height||h*scale)/2,width:w,height:h,scale,angle:card.note.r||0,seenCopy:false,armed:false,ghost:null}
   try{corner.setPointerCapture(e.pointerId)}catch{}
   corner.classList.add('corner-held')
  }
  corner.onpointermove=e=>{
-  if(start?.id!==e.pointerId)return
-  corner.classList.toggle('corner-held',e.clientY<start.y+15&&e.clientX<start.x+15)
+  const p=cornerPull;if(p?.corner!==corner||p.id!==e.pointerId)return
+  e.stopPropagation();e.preventDefault();updateCornerPull(p,e)
  }
  corner.onpointerup=e=>{
-  if(start?.id!==e.pointerId)return
-  const dx=e.clientX-start.x,dy=e.clientY-start.y
-  start=null;corner.classList.remove('corner-held')
-  e.preventDefault();e.stopPropagation()
-  if(Math.hypot(dx,dy)<12||(Math.hypot(dx,dy)>=22&&dx<18&&dy<18&&(dx<-16||dy<-16)))flipCard(card)
+  const p=cornerPull;if(p?.corner!==corner||p.id!==e.pointerId)return
+  e.preventDefault();e.stopPropagation();updateCornerPull(p,e)
+  const d=Math.hypot(p.dx,p.dy)
+  const action=p.armed?'share':p.seenCopy?'cancel':d<cornerMotion.tap||(d>=cornerMotion.flip&&cornerDirection(p.dx,p.dy))?'flip':'cancel'
+  return finishCornerPull(p,action)
  }
- corner.onpointercancel=corner.onlostpointercapture=()=>{start=null;corner.classList.remove('corner-held')}
+ corner.onpointercancel=corner.onlostpointercapture=e=>{
+  const p=cornerPull;if(p?.corner!==corner||p.id!==e.pointerId)return
+  finishCornerPull(p)
+ }
+ corner.oncontextmenu=e=>e.preventDefault()
  // Pointer activation is handled above, so the generated click cannot flip twice.
  corner.onclick=e=>{e?.stopPropagation();if(!e||e.detail===0)flipCard(card)}
  card.append(corner);card._corner=corner
@@ -381,19 +446,32 @@ function canNative(data){
  if(typeof navigator.share!=='function')return false
  try{return !navigator.canShare||navigator.canShare(data)}catch{return false}
 }
-async function shareCards(items){
+// Start preparing an image only after the user deliberately pulls a copy.
+// If it is ready on release, the native share sheet can receive the file
+// directly. Otherwise the existing preparation dialog keeps all content.
+function prepareShare(plan){
+ const abort=new AbortController(),p={plan,abort,result:null}
+ p.promise=sharing.prepare(plan,location.href,abort.signal).then(result=>p.result=result).catch(()=>null)
+ return p
+}
+async function shareCards(items,preparation=null){
  if(!flipEnabled)return
  const selected=items.filter(n=>notes.includes(n))
- if(!selected.length)return
+ if(!selected.length){preparation?.abort.abort();return}
  stopBoardGlide()
  const plan=sharing.format(selected)
  const title=selected.length===1?'カードを共有':'束を共有（'+selected.length+'枚）'
- // Keep the fast path synchronous until the browser opens its system share sheet.
- if(!plan.photos.length&&plan.text&&canNative({text:plan.text})){
-  try{await navigator.share({text:plan.text});return}
-  catch(e){if(e?.name==='AbortError')return}
+ if(preparation&&(preparation.plan.text!==plan.text||JSON.stringify(preparation.plan.photos)!==JSON.stringify(plan.photos))){
+  preparation.abort.abort();preparation=null
  }
- return openShare(plan,title)
+ const ready=preparation?.result
+ const nativeData=!plan.photos.length&&plan.text?{text:plan.text}:ready?.files.length&&!ready.unavailable.length?{text:plan.text,files:ready.files}:null
+ // Keep the fast path synchronous until the browser opens its system share sheet.
+ if(nativeData&&canNative(nativeData)){
+  try{await navigator.share(nativeData);preparation?.abort.abort();return}
+  catch(e){if(e?.name==='AbortError'){preparation?.abort.abort();return}}
+ }
+ return openShare(plan,title,preparation)
 }
 function shareLink(file,session){
  const a=document.createElement('a'),url=URL.createObjectURL(file)
@@ -417,9 +495,9 @@ function updateShare(session){
  for(const file of files)shareLink(file,session)
  if(text&&typeof File!=='undefined')shareLink(new File([text],'shrike.txt',{type:'text/plain;charset=utf-8'}),session)
 }
-async function openShare(plan,title){
+async function openShare(plan,title,preparation=null){
  if(shareSession){shareSession.abort.abort();for(const url of shareSession.urls)URL.revokeObjectURL(url)}
- const session={text:plan.text,files:[],unavailable:[],urls:[],abort:new AbortController()}
+ const session={text:plan.text,files:[],unavailable:[],urls:[],abort:preparation?.abort||new AbortController()}
  shareSession=session
  shareTitle.textContent=title;sharePreview.value=plan.text
  shareStatus.textContent=plan.photos.length?'画像を準備しています…':''
@@ -427,7 +505,7 @@ async function openShare(plan,title){
  shareDownloads.replaceChildren()
  if(!shareDialog.open)shareDialog.showModal()
  if(plan.photos.length){
-  try{Object.assign(session,await sharing.prepare(plan,location.href,session.abort.signal))}
+  try{const result=preparation?await preparation.promise:await sharing.prepare(plan,location.href,session.abort.signal);if(!result)throw Error('画像を準備できません');Object.assign(session,result)}
   catch{if(session.abort.signal.aborted)return;session.unavailable=plan.photos.map(p=>p.index)}
  }
  updateShare(session)
@@ -503,6 +581,7 @@ function noteTransform(n,dx=0,dy=0,dr=0,s=1){
 }
 function position(el,n){el.style.transform=noteTransform(n)}
 function render(){
+ if(cornerPull)finishCornerPull(cornerPull,'cancel',false)
  ensureBundleIds();cleanBundles()
  for(const id of flippedCards)if(!notes.some(n=>n.id===id)||folded(notes.find(n=>n.id===id)))flippedCards.delete(id)
  for(const el of [...board.children])if(el.note)clearSettle(el)
@@ -598,10 +677,10 @@ function render(){
   }
   if(flipEnabled&&!folded(n)){
    installCorner(el)
-   setFace(el,flippedCards.has(n.id))
   }
   if(activeArrivals.has(n))el.classList.add('is-arriving')
   board.append(el)
+  if(el._corner)setFace(el,flippedCards.has(n.id))
  })
  undo.disabled=!deleted.length
  arrange.disabled=visibleCards().length<2
@@ -1792,7 +1871,7 @@ main.addEventListener('contextmenu',e=>{
  if(e.target.closest('article')&&gesture)e.preventDefault()
 })
 main.onpointerdown=e=>{
- if(capturePull||composePull||e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ if(cornerPull||capturePull||composePull||e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
  if(gesture?.mode==='hold'&&points.size===1&&!points.has(e.pointerId)){
   if(gesture.collectTap)return
   const candidate=e.target.closest('article:not(.is-deleting)')
@@ -1979,6 +2058,7 @@ main.onlostpointercapture=e=>endPointer(e,true)
 let timer
 main.onwheel=e=>{
  e.preventDefault()
+ if(cornerPull)return
  stopBoardGlide()
  const rect=main.getBoundingClientRect()
  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?main.clientHeight:1)
@@ -2237,7 +2317,7 @@ function projectedDrop(p){
 }
 capture.oncontextmenu=e=>{if(capturePull?.detached)e.preventDefault()}
 capture.onpointerdown=e=>{
- if(e.pointerType==='touch'||e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||!boardReady)return
+ if(e.pointerType==='touch'||e.button!==0||gesture||cornerPull||capturePull||clipboardBusy||editor.open||guide.open||!boardReady)return
  ignoreClipboardClick=false
  capturePull=beginPull(e,capture)
 }
@@ -2428,7 +2508,7 @@ if(window.ShrikeCloud&&syncDialog){
  cloudSync=new window.ShrikeCloud.Sync({
   notes:()=>notes,
   clearDemo:()=>{notes=[];deleted=[];render()},
-  busy:()=>!boardReady||!!gesture||!!capturePull||!!composePull||clipboardBusy||!!coastFrame||editor.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
+  busy:()=>!boardReady||!!gesture||!!cornerPull||!!capturePull||!!composePull||clipboardBusy||!!coastFrame||editor.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
   online:()=>navigator.onLine!==false,
   persist:()=>persist(),
   status:showStatus,

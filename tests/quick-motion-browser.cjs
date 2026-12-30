@@ -85,6 +85,37 @@ async function main(){
   assert.equal(await page.evaluate(()=>['TEXTAREA','INPUT'].includes(document.activeElement?.tagName)),false)
   assert.deepEqual(errors,[])
   console.log('PASS real browser: denied clipboard read leaves only a non-modal notice and no focused input')
+  // CSS geometry: a one-line memo must keep its intrinsic size on both faces.
+  const short=page.locator('#board article').filter({hasText:'次の紙'})
+  const geometry=()=>short.evaluate(el=>({width:el.offsetWidth,height:el.offsetHeight,transform:el.style.transform}))
+  const front=await geometry()
+  assert.ok(front.height<120)
+  await short.evaluate(el=>el._corner.click())
+  assert.equal(await short.evaluate(el=>el.classList.contains('is-flipped')),true)
+  assert.deepEqual(await geometry(),front)
+  await page.waitForTimeout(200)
+  console.log('PASS real browser: short card reverse retains the same rendered layout dimensions and position')
+  // Simulate the Web Share recipient; the gesture and visuals are real DOM.
+  await page.evaluate(()=>{window.testShared=[];Object.defineProperty(navigator,'share',{configurable:true,value:async data=>window.testShared.push(data)});Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true})})
+  const begin=await short.evaluate(el=>{const b=el._corner.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2}})
+  const peel=(type,x,y)=>short.evaluate((el,{type,x,y})=>el._corner.dispatchEvent(new PointerEvent(type,{pointerId:83,pointerType:'touch',clientX:x,clientY:y,button:0,bubbles:true,cancelable:true})),{type,x,y})
+  await peel('pointerdown',begin.x,begin.y)
+  await peel('pointermove',begin.x,begin.y-65)
+  const copy=page.locator('.share-pull-copy')
+  await copy.waitFor({state:'visible'})
+  const firstCopy=await copy.boundingBox()
+  await peel('pointermove',begin.x,begin.y-114)
+  assert.ok(await copy.evaluate(el=>el.classList.contains('is-share-ready')))
+  const lastCopy=await copy.boundingBox()
+  assert.ok(firstCopy.y>lastCopy.y)
+  assert.deepEqual(await geometry(),front)
+  await peel('pointerup',begin.x,begin.y-114)
+  await copy.waitFor({state:'detached'})
+  assert.equal(await page.evaluate(()=>window.testShared.length),1)
+  assert.deepEqual(await geometry(),front)
+  assert.deepEqual(errors,[])
+  console.log('PASS real browser: copy travels in viewport coordinates, shares once, and leaves original geometry unchanged')
+
 
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}
 }

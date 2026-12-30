@@ -302,9 +302,8 @@ article>.card-corner::after{
  filter:drop-shadow(-1px -1px 1px #241c1740);pointer-events:none;
 }
 article.photo>.card-corner::after{background:linear-gradient(135deg,#827056 48%,#c6ae85 51%,#aa8c63 100%)}
-article>.card-corner.corner-held::after{width:19px;height:19px}
+article>.card-corner.corner-held::after{width:var(--corner-peel,19px);height:var(--corner-peel,19px)}
 article.is-flipped>.card-corner::after{background:linear-gradient(135deg,#c9b28b 48%,#806748 51%,#9d8463 100%)}
-article.is-flipped{min-height:120px}
 article.is-flipped>.card-face-content{visibility:hidden;pointer-events:none}
 article.is-flipped>.card-back{
  position:absolute;inset:4px;display:flex;flex-direction:column;justify-content:space-between;gap:3px;
@@ -327,6 +326,19 @@ article>.bundle-share{position:absolute;z-index:8;right:44px;top:5px;width:28px;
 article>.bundle-share svg{width:16px;height:16px}
 article.is-flipped>.bundle-toggle,article.is-flipped>.bundle-share{top:4px}
 article.is-flipped:has(>.bundle-toggle)>.card-back{padding-top:28px}
+/* A short memo remains the exact same sheet on either face. Put the
+   controls alongside the details instead of increasing its height. */
+article.is-flipped.is-compact-back>.card-back{
+ flex-direction:row;align-items:center;gap:5px;padding:4px 42px 4px 8px
+}
+article.is-flipped.is-compact-back>.card-back .back-details{min-width:0;max-height:100%}
+article.is-flipped.is-compact-back>.card-back .back-date,
+article.is-flipped.is-compact-back>.card-back .back-source{font-size:10px;line-height:1.25;margin-bottom:1px}
+article.is-flipped.is-compact-back>.card-back .back-note{font-size:12px;line-height:1.3;-webkit-line-clamp:2}
+article.is-flipped.is-compact-back>.card-back .back-actions{gap:3px}
+article.is-flipped.is-compact-back>.card-back .back-actions button{width:28px;min-width:28px;height:28px;min-height:28px;padding:4px}
+article.is-flipped.is-compact-back:has(>.bundle-toggle)>.card-back{padding-top:28px}
+
 article .card-back button:active,article .bundle-share:active{opacity:.65}
 dialog .dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 #backDialog,#shareDialog{max-height:calc(100dvh - 30px);overflow:auto}
@@ -435,3 +447,15 @@ article.is-flipped>.bundle-delete{top:4px}
 }
 #captureNotice[hidden]{display:none}
 @media(max-width:760px){#captureNotice{bottom:calc(var(--bottom) + 64px)}}
+
+/* A paper copy follows the finger; the real card is never lifted or laid out again. */
+.share-pull-copy.capture-flight{max-height:none;box-shadow:2px 7px 12px #21180f65}
+.share-pull-copy .memo-body,.share-pull-copy .quote-text{display:block;-webkit-line-clamp:unset;overflow:visible}
+.share-copy-mark{
+ position:absolute;right:8px;bottom:8px;display:flex;align-items:center;justify-content:center;
+ width:34px;height:34px;border-radius:6px;background:var(--hardware);color:var(--ivory);
+ opacity:0;pointer-events:none;z-index:4
+}
+.share-copy-mark svg{width:19px;height:19px;stroke-width:1.5}
+.share-pull-copy.is-share-ready .share-copy-mark{opacity:1}
+.share-pull-copy.is-share-ready{filter:brightness(1.035)}

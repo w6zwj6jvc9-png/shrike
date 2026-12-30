@@ -685,7 +685,8 @@ const api=require('../card-sharing.js')
 const rearIds=['backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
 const e2=Object.fromEntries([...ids,...rearIds].map(id=>[id,new El(id.endsWith('Dialog')||id==='guide'||id==='editor'?'dialog':'div')]))
 const main2=new El('main'),area2=new El('textarea'),nav2=new El('nav');main2.append(e2.board);e2.quickComposer.hidden=true;nav2.append(e2.capture)
-const d2={querySelector:q=>({main:main2,textarea:area2,nav:nav2,...Object.fromEntries([...ids,...rearIds].map(id=>['#'+id,e2[id]]))})[q],createElement:t=>new El(t)}
+const body2=new El('body');body2.append(main2,nav2,e2.quickComposer)
+const d2={body:body2,querySelector:q=>({main:main2,textarea:area2,nav:nav2,...Object.fromEntries([...ids,...rearIds].map(id=>['#'+id,e2[id]]))})[q],createElement:t=>new El(t)}
 const shared=[],navi={share:async data=>{shared.push(data)},canShare:()=>true,clipboard:{writeText:async text=>shared.push({copied:text})}}
 const ctx2=vm.createContext({...e2,document:d2,location:{href:'https://local.test/shrike/'},navigator:navi,URL,File,AbortController,innerWidth:390,indexedDB:{open:()=>({})},
  window:{matchMedia:()=>({matches:reduced}),ShrikeShare:api},requestAnimationFrame:fn=>later(()=>fn(clock),16),cancelAnimationFrame:id=>timers.delete(id),setTimeout:later,clearTimeout:id=>timers.delete(id),console,crypto:require('node:crypto').webcrypto,confirm:()=>true,saveData:x=>{saved=JSON.parse(JSON.stringify(x))}})
@@ -701,6 +702,45 @@ assert.equal(sheet.classList.contains('is-flipped'),true);assert.ok(sheet._backP
 assert.equal(sheet._frontContent[0].inert,true);assert.equal(r2('gesture'),null);assert.deepEqual([sheet.note.x,sheet.note.y,sheet.note.r,sheet.note.size],pos)
 corner.onclick({detail:1,stopPropagation(){}});assert.equal(sheet.classList.contains('is-flipped'),true)
 console.log('PASS corner swipe flips once without changing card geometry or moving the board')
+// The front's own intrinsic geometry stays in the layout on the reverse.
+const initialFaceHeight=sheet.offsetHeight
+corner.onpointerdown(cornerEvent(220,220));corner.onpointerup(cornerEvent(220,220))
+sheet.offsetHeight=80
+corner.onpointerdown(cornerEvent(220,220));corner.onpointerup(cornerEvent(220,220))
+assert.equal(sheet.classList.contains('is-compact-back'),true)
+assert.equal(sheet.offsetHeight,80);assert.deepEqual([sheet.note.x,sheet.note.y,sheet.note.r,sheet.note.size],pos)
+assert.ok(!/article\.is-flipped\s*\{[^}]*min-height/.test(fs.readFileSync(require('node:path').join(__dirname,'../style.css'),'utf8')))
+sheet.offsetHeight=initialFaceHeight
+console.log('PASS short reverse face uses compact controls without imposing a new minimum height')
+const copyCount=()=>body2.children.filter(el=>el.classList?.contains('share-pull-copy')).length
+const beforeCopy=r2('JSON.stringify(notes)'),beforeShare=shared.length
+corner.onpointerdown(cornerEvent(220,220));corner.onpointermove(cornerEvent(220,155))
+assert.equal(copyCount(),1);assert.equal(r2('cornerPull.armed'),false)
+corner.onpointermove(cornerEvent(220,105));assert.equal(r2('cornerPull.armed'),true)
+assert.equal(r2('cornerPull.ghost.classList.contains("is-share-ready")'),true)
+const firstGhostY=r2('cornerPull.drawn.y')
+corner.onpointermove(cornerEvent(220,85));assert.ok(r2('cornerPull.drawn.y')<firstGhostY)
+assert.equal(r2('JSON.stringify(notes)'),beforeCopy);assert.equal(shared.length,beforeShare)
+await corner.onpointerup(cornerEvent(220,85));corner.onclick({detail:1,stopPropagation(){}})
+assert.equal(shared.length,beforeShare+1);assert.equal(copyCount(),0)
+assert.equal(r2('JSON.stringify(notes)'),beforeCopy);assert.equal(sheet.classList.contains('is-flipped'),true)
+assert.equal(e2.shareDialog.open,false);assert.equal(r2('cornerPull'),null)
+console.log('PASS deep pull detaches a visible copy and invokes native sharing once while keeping the original face and saved geometry')
+const prevShares=shared.length
+corner.onpointerdown(cornerEvent(220,220));corner.onpointermove(cornerEvent(112,220));assert.equal(copyCount(),1)
+corner.onpointermove(cornerEvent(219,220));await corner.onpointerup(cornerEvent(219,220));finishAnimations()
+assert.equal(copyCount(),0);assert.equal(shared.length,prevShares);assert.equal(sheet.classList.contains('is-flipped'),true)
+corner.onpointerdown(cornerEvent(220,220));corner.onpointermove(cornerEvent(220,110))
+main2.onpointerdown(event(main2,100,100,2));assert.equal(r2('gesture'),null)
+corner.onpointercancel(cornerEvent(220,110));finishAnimations()
+assert.equal(copyCount(),0);assert.equal(shared.length,prevShares);assert.equal(r2('JSON.stringify(notes)'),beforeCopy)
+console.log('PASS returning the copy or cancelling its pointer never flips, shares, or starts a board gesture')
+const shareSaved=navi.share;navi.share=async()=>{const e=new Error('user cancelled');e.name='AbortError';throw e}
+corner.onpointerdown(cornerEvent(220,220));await corner.onpointerup(cornerEvent(110,220))
+assert.equal(copyCount(),0);assert.equal(e2.shareDialog.open,false);assert.equal(r2('JSON.stringify(notes)'),beforeCopy)
+navi.share=shareSaved
+console.log('PASS dismissed native share and a coalesced deep release leave the original untouched')
+
 main2.onpointerdown(event(sheet,180,160));main2.onpointerup(event(sheet,180,160))
 assert.equal(e2.backDialog.open,true)
 e2.backSource.value='https://example.test/reference';e2.backText.value='裏面に追記した補足'
@@ -714,6 +754,21 @@ await r2('shareCards([notes[0]])')
 assert.ok(shared.at(-1).text.includes('週末のやること'));assert.ok(shared.at(-1).text.includes('感想'));assert.ok(shared.at(-1).text.includes('https://example.test/reference'))
 assert.equal(e2.shareDialog.open,false)
 console.log('PASS single memo shares the front, provenance and reverse note in one native action')
+r2("notes[1].extra='data:image/png;base64,AAAA';render()")
+let photo=e2.board.children.find(el=>el.note===r2('notes[1]')),photoCorner=photo._corner
+photoCorner.onpointerdown(cornerEvent(220,220));photoCorner.onpointermove(cornerEvent(220,110))
+await r2('cornerPull.preparation.promise')
+await photoCorner.onpointerup(cornerEvent(220,110))
+assert.equal(e2.shareDialog.open,false);assert.equal(shared.at(-1).files.length,1)
+assert.deepEqual([...new Uint8Array(await shared.at(-1).files[0].arrayBuffer())],[0,0,0])
+assert.equal(copyCount(),0);assert.equal(r2('notes.length'),4)
+console.log('PASS ready image copy opens native sharing with original file bytes during its release')
+photoCorner.onpointerdown(cornerEvent(220,220));const pendingPhoto=photoCorner.onpointerup(cornerEvent(220,110))
+await pendingPhoto
+assert.equal(e2.shareDialog.open,true);assert.equal(r2('shareSession.files.length'),1)
+e2.shareDialog.close();assert.equal(copyCount(),0);assert.equal(r2('notes.length'),4)
+console.log('PASS image still preparing at release uses the existing file share panel, without losing the card')
+
 r2("notes[1].extra='data:image/png;base64,AAAA';notes[1].backText='写真の補足';bundles=[{ids:[notes[0].id,notes[1].id],open:true}];render()")
 assert.ok(e2.board.children.find(el=>el.note===r2('notes[1]')).children.some(el=>el.classList.contains('bundle-share')))
 await r2('shareCards(bundleNotes(bundles[0]))')
