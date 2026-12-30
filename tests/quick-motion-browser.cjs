@@ -146,7 +146,10 @@ async function main(){
   const thumbSweep=deg=>({x:Math.round(thumbAnchor.x+Math.sin(deg*Math.PI/180)*64),y:Math.round(thumbAnchor.y-Math.cos(deg*Math.PI/180)*64),id:2})
   const sendTouch=(type,touchPoints)=>session.send('Input.dispatchTouchEvent',{type,touchPoints})
   await sendTouch('touchStart',[thumbAnchor]);await sendTouch('touchStart',[thumbAnchor,thumbSweep(0)])
-  await sendTouch('touchMove',[thumbAnchor,thumbSweep(42)])
+  await sendTouch('touchMove',[thumbAnchor,thumbSweep(-12)])
+  assert.equal(await page.evaluate(()=>gesture.angle<FAN_CLOSE_ANGLE),true)
+  assert.ok(await page.evaluate(()=>gesture.cards.every(c=>paperFor(c).r<gesture.layout.origin.r)))
+  await sendTouch('touchMove',[thumbAnchor,thumbSweep(54)])
   assert.equal(await page.locator('article.is-angle-fan').count(),3)
   const angles=await page.evaluate(()=>gesture.cards.map(c=>paperFor(c).r))
   assert.ok(angles[0]<angles[1]&&angles[1]<angles[2])
@@ -155,7 +158,7 @@ async function main(){
   assert.deepEqual(await page.evaluate(()=>fanCards(bundles[0]).map(c=>[c.note.x,c.note.y,c.note.r])),expected)
   assert.equal(await page.evaluate(()=>z),.75)
   assert.deepEqual(errors,[])
-  console.log('PASS real two-touch browser: horizontal arc reaches exactly the same fan geometry as tapping, without rotating the whole fan or zooming')
+  console.log('PASS real two-touch browser: wind-up and clockwise arc reach exactly the same fan geometry as tapping, without rotating the whole fan or zooming')
 
 
 

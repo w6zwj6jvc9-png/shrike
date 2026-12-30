@@ -439,8 +439,8 @@ nav.is-share-drag>button{visibility:hidden;pointer-events:none}
    original size. The stack edge itself replaces buttons and badges. */
 article.bundle-fanned:not(.is-lifted):not(.is-swiping):not(.is-settling):not(.is-deleting):not(.is-collecting-away){z-index:var(--fan-layer,10)}
 article.bundle-fanned.is-fan-preview{z-index:20!important}
-article.bundle-hidden.is-fan-closing{visibility:visible!important;pointer-events:none!important;z-index:12}
-article.bundle-folded.is-fan-closing{z-index:13}
+article.bundle-hidden.is-fan-closing{visibility:visible!important;pointer-events:none!important;z-index:calc(24 + var(--angle-layer,0))}
+article.bundle-folded.is-fan-closing{z-index:calc(24 + var(--angle-layer,0))}
 nav.is-bundle-drag #splitDrop{right:50%;border-radius:inherit;border-top-right-radius:7px;border-bottom-right-radius:7px;margin-right:3px}
 nav.is-bundle-drag #shareDrop{left:50%;border-radius:inherit;border-top-left-radius:7px;border-bottom-left-radius:7px;margin-left:3px}
 
