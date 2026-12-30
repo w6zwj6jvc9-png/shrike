@@ -2293,14 +2293,55 @@ function installDirectTouch(el,{nativeTap=false}={}){
  el.ontouchcancel=e=>{const t=find(e);if(!t)return;identifier=null;e.preventDefault();el.onpointercancel(normalized(e,t))}
 }
 installDirectTouch(capture,{nativeTap:true})
+// The keyboard can disappear without blurring a textarea on iOS. Track
+// its actual viewport transition, rather than treating every resize as a
+// dismissal (opening, browser bars, rotation and pinch zoom all resize too).
+let quickViewportSession=null,quickKeyboardTimer=null,quickBlurTimer=null
+function quickViewportSnapshot(){
+ const viewport=window.visualViewport
+ const layoutHeight=window.innerHeight||viewport?.height||0
+ return {height:viewport?.height||layoutHeight,width:window.innerWidth||main.clientWidth,layoutHeight,scale:viewport?.scale||1}
+}
+function clearQuickKeyboardTimer(){clearTimeout(quickKeyboardTimer);quickKeyboardTimer=null}
+function clearQuickBlurTimer(){clearTimeout(quickBlurTimer);quickBlurTimer=null}
+function resetQuickKeyboard(){clearQuickKeyboardTimer();clearQuickBlurTimer();quickViewportSession=null}
+function quickKeyboardGap(v,base){
+ return Math.max(0,v.layoutHeight-v.height,base.height-v.height,base.layoutHeight-v.layoutHeight)
+}
+function quickViewportWidthChanged(v,base){return Math.abs(v.width-base.width)>Math.max(36,base.width*.07)}
 function adjustQuickViewport(){
  if(!quickComposer||quickComposer.hidden)return
  const viewport=window.visualViewport
  // Fixed accessory follows the visual viewport without zooming the board.
- const inset=viewport?Math.max(0,(window.innerHeight||0)-viewport.height-viewport.offsetTop):0
+ const inset=viewport?Math.max(0,(window.innerHeight||0)-viewport.height-(viewport.offsetTop||0)):0
  quickComposer.style.setProperty('--keyboard-inset',inset+'px')
+ const base=quickViewportSession,v=quickViewportSnapshot()
+ if(!base||!v.height)return
+ if(!(navigator.maxTouchPoints>0||appleTouchClipboard()||window.matchMedia?.('(pointer: coarse)').matches))return
+ if(document.hidden||Math.abs(v.scale-1)>.04){clearQuickKeyboardTimer();return}
+ if(quickViewportWidthChanged(v,base)){
+  // Split-screen/rotation is a new window, not an instruction to dismiss.
+  clearQuickKeyboardTimer()
+  quickViewportSession={...v,seen:v.layoutHeight-v.height>=110}
+  return
+ }
+ const gap=quickKeyboardGap(v,base)
+ if(gap>=110){base.seen=true;clearQuickKeyboardTimer();return}
+ if(!base.seen||gap>48){clearQuickKeyboardTimer();return}
+ if(quickKeyboardTimer!==null)return
+ // Only dismiss after an observed keyboard has returned to its resting
+ // height. Brief frame-to-frame fluctuations must not interrupt a volley.
+ quickKeyboardTimer=setTimeout(()=>{
+  quickKeyboardTimer=null
+  if(quickComposer.hidden||quickViewportSession!==base||document.hidden)return
+  const now=quickViewportSnapshot()
+  if(Math.abs(now.scale-1)>.04||quickViewportWidthChanged(now,base)||quickKeyboardGap(now,base)>48)return
+  if(composePull){adjustQuickViewport();return}
+  closeQuickComposer()
+ },120)
 }
 function closeQuickComposer(){
+ resetQuickKeyboard()
  if(!quickComposer||quickComposer.hidden)return
  discardPull(composePull);composePull=null;stopRefill()
  quickComposer.hidden=true
@@ -2310,6 +2351,13 @@ function closeQuickComposer(){
 function openQuickComposer(){
  if(!quickComposer||!boardReady||gesture||editor.open||guide.open)return
  stopBoardGlide()
+ if(quickComposer.hidden){
+  resetQuickKeyboard()
+  const v=quickViewportSnapshot()
+  // Measure before focus; an external keyboard/no resize must never be
+  // mistaken for a dismissed virtual keyboard.
+  quickViewportSession={...v,seen:v.layoutHeight-v.height>=110}
+ }
  quickComposer.hidden=false
  document.body?.classList.add('is-quick-composing')
  adjustQuickViewport()
@@ -2335,6 +2383,18 @@ function sendQuick({spiked=false,launch=null,keep=false}={}){
 if(quickComposer&&quickText&&quickSend){
  quickSend.innerHTML=icon('M12 20V4 M5 11l7-7 7 7')
  quickText.oninput=()=>{quickText.style.height='auto';quickText.style.height=Math.min(106,Math.max(44,quickText.scrollHeight||44))+'px'}
+ // Some floating keyboards do not resize the viewport. Focus loss is a
+ // second, independent signal. Never close a field that immediately regains
+ // focus during a continuous send or while the send gesture is in progress.
+ quickText.onfocus=()=>{clearQuickBlurTimer();clearQuickKeyboardTimer()}
+ quickText.onblur=()=>{
+  clearQuickBlurTimer()
+  if(quickComposer.hidden)return
+  quickBlurTimer=setTimeout(()=>{
+   quickBlurTimer=null
+   if(!quickComposer.hidden&&!document.hidden&&!composePull&&document.activeElement!==quickText)closeQuickComposer()
+  },120)
+ }
  quickText.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Escape'){e.preventDefault();closeQuickComposer()}else if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();sendQuick()}}
  quickSend.onpointerdown=e=>{
   if(e.pointerType==='touch'||e.button!==0||composePull)return

@@ -384,6 +384,51 @@ init();nav.children[1].click();elements.quickText.value='途中の文章'
 down(main,200,200);up(main,200,200);assert.equal(elements.quickComposer.hidden,true);assert.equal(elements.quickText.value,'途中の文章');assert.equal(noteCount(),4)
 elements.quickText.value=''
 console.log('PASS tapping empty board dismisses the composer without deleting its unfinished draft')
+// Simulate viewport events without relying on a desktop browser to produce
+// a mobile system keyboard. iOS can leave the textarea focused on dismissal.
+const vv={height:844,width:390,offsetTop:0,scale:1}
+context.window.visualViewport=vv;context.window.innerHeight=844;context.window.innerWidth=390;context.navigator.maxTouchPoints=5
+const resizeQuick=(height,layout=844,width=390,scale=1)=>{
+ Object.assign(vv,{height,width,scale});Object.assign(context.window,{innerHeight:layout,innerWidth:width})
+ run('adjustQuickViewport()')
+}
+init();nav.children[1].click();advance(350)
+assert.equal(elements.quickComposer.hidden,false,'opening is not treated as a dismissal')
+resizeQuick(510);assert.equal(run('quickViewportSession.seen'),true)
+assert.equal(elements.quickComposer.style['--keyboard-inset'],'334px')
+elements.quickText.value='キーボードを閉じても残す'
+document.activeElement=elements.quickText
+resizeQuick(844);advance(120)
+assert.equal(elements.quickComposer.hidden,true);assert.equal(elements.quickText.value,'キーボードを閉じても残す');assert.equal(noteCount(),4)
+nav.children[1].click();assert.equal(elements.quickText.value,'キーボードを閉じても残す')
+console.log('PASS returning from an observed iOS keyboard viewport closes composer and preserves unsent draft even if focus stays')
+init();resizeQuick(844);nav.children[1].click();resizeQuick(510)
+tossQuick('キーボードを維持する連投')
+assert.equal(noteCount(),5);assert.equal(elements.quickComposer.hidden,false)
+resizeQuick(844);advance(55);resizeQuick(565);advance(150)
+assert.equal(elements.quickComposer.hidden,false,'brief viewport fluctuation should be ignored')
+resizeQuick(844);advance(120);assert.equal(elements.quickComposer.hidden,true)
+console.log('PASS continuing to send and a brief reopening do not prematurely close the composer')
+init();resizeQuick(844);nav.children[1].click();resizeQuick(783);resizeQuick(844);advance(300)
+assert.equal(elements.quickComposer.hidden,false,'browser toolbar and hardware keyboard cannot fake a software keyboard dismissal')
+resizeQuick(510,510);assert.equal(run('quickViewportSession.seen'),true)
+resizeQuick(844,844);advance(120);assert.equal(elements.quickComposer.hidden,true)
+console.log('PASS supports layout-resizing keyboards but ignores small toolbar changes and external keyboards')
+init();resizeQuick(844);nav.children[1].click();resizeQuick(510);resizeQuick(650,650,620);advance(250)
+assert.equal(elements.quickComposer.hidden,false,'rotation/split view is not keyboard dismissal')
+resizeQuick(450,650,620,1.35);resizeQuick(650,650,620,1);advance(200)
+assert.equal(elements.quickComposer.hidden,false,'pinch zoom is not keyboard dismissal')
+console.log('PASS split view, rotation and visual zoom are not mistaken for keyboard dismissal')
+init();resizeQuick(844);nav.children[1].click();elements.quickText.value='フロートキーボード'
+document.activeElement=null;elements.quickText.onblur();advance(120)
+assert.equal(elements.quickComposer.hidden,true);assert.equal(elements.quickText.value,'フロートキーボード');assert.equal(noteCount(),4)
+init();resizeQuick(844);nav.children[1].click();document.activeElement=null;elements.quickText.onblur()
+document.activeElement=elements.quickText;elements.quickText.onfocus();advance(120)
+assert.equal(elements.quickComposer.hidden,false)
+console.log('PASS focus-loss fallback handles a non-resizing keyboard without closing on immediate refocus')
+run('closeQuickComposer()');elements.quickText.value='';delete document.activeElement
+delete context.window.visualViewport;delete context.window.innerHeight;delete context.window.innerWidth;delete context.navigator.maxTouchPoints
+
 init();nav.children[1].click();elements.quickText.value='スワイプで追加'
 elements.quickSend.onpointerdown(quickEvent(elements.quickSend,352,556));advance(30)
 elements.quickSend.onpointermove(quickEvent(elements.quickSend,352,480));assert.equal(run('composePull.drawn.x'),168);assert.ok(Math.abs(run('composePull.drawn.y')-(556-76*.74))<.01);assert.equal(run('composePull.drawn.scale'),.96);assert.equal(elements.quickComposer.classList.contains('is-pulling'),true);assert.equal(noteCount(),4)
