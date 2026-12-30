@@ -794,18 +794,94 @@ for(const [dx,dy] of [[-110,0],[0,110],[72,-96]]){
  run('closeOpenFans()');finishAnimations();assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),original)
 }
 console.log('PASS left, vertical and diagonal spread; stored direction and spacing survive zoom and closing')
-// A quick linear flick is distinct from a slow partial pull.
+// Equal displacement at different speeds produces different release
+// distances. A pause removes inertia; there is no binary full-open flick.
+{
+ const pull=(ms,wait=5,dist=31)=>{
+  init();run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")
+  const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+  down(c,150,300,1);down(main,190,250,2);advance(ms);move(main,190+dist,250,2);advance(wait)
+  assert.ok(Math.abs(run('gesture.amount*z')-dist)<.001)
+  up(main,190+dist,250,2);up(c,150,300,1)
+  const result={amount:run('bundles[0].fanAmount'),travel:run('bundles[0].fanTravel'),gliding:run('!!chainGlide')}
+  if(result.gliding){
+   assert.equal(run('chainGlide.amount'),dist)
+   advance(16);const first=run('chainGlide?.amount??bundles[0].fanAmount')
+   assert.ok(first>dist&&first<=result.amount)
+   advance(16);const second=run('chainGlide?.amount??bundles[0].fanAmount')
+   assert.ok(second>=first&&second-first<=first-dist+.001)
+  }
+  finishAnimations();assert.equal(run('chainGlide'),null)
+  return result
+ }
+ const paused=pull(100,80),slow=pull(80),medium=pull(40),fast=pull(18),hard=pull(10,2,48)
+ assert.equal(paused.amount,31)
+ assert.ok(slow.amount>paused.amount&&medium.amount>slow.amount&&fast.amount>medium.amount&&fast.amount<fast.travel)
+ assert.equal(hard.amount,hard.travel)
+ assert.equal(paused.gliding,false);assert.equal(fast.gliding,true)
+ assert.equal(run('visibleCards().length'),6)
+ console.log('PASS equal pulls coast different distances, with immediate velocity and continuous deceleration; paused and bounded')
+ // Reverse the chain with a medium stroke: it travels farther than the
+ // finger but does not automatically close. A strong reverse closes.
+ const full=run('bundles[0].fanAmount'),front=run('fanCards(bundles[0]).at(-1)')
+ down(front,150,300,1);down(main,190,250,2);advance(40);move(main,159,250,2);advance(5)
+ up(main,159,250,2);up(front,150,300,1)
+ assert.ok(run('bundles[0].fanAmount')<full-31&&run('bundles[0].fanAmount')>0)
+ assert.ok(run('chainGlide.amount')>run('bundles[0].fanAmount'));finishAnimations()
+ const front2=run('fanCards(bundles[0]).at(-1)')
+ down(front2,150,300,1);down(main,190,250,2);advance(10);move(main,142,250,2);advance(2)
+ up(main,142,250,2);up(front2,150,300,1);assert.equal(run('bundles[0].open'),false)
+ finishAnimations();assert.equal(run('chainGlide'),null);assert.equal(run('visibleCards().length'),1)
+ console.log('PASS variable reverse inertia reaches partial and full closure without changing bundle membership')
+}
+{
+ init();run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")
+ const before=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+ const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ down(c,150,300,1);down(main,190,250,2);advance(18);move(main,221,250,2);advance(7);up(main,221,250,2)
+ assert.equal(run('gesture.mode'),'fan-rest')
+ const predicted=run('bundles[0].fanAmount');advance(32)
+ const moving=run('chainGlide.amount'),visual=run('chainGlide.cards.at(-1)._paper.x')
+ assert.ok(moving>31&&moving<predicted)
+ down(main,230,250,2);assert.equal(run('chainGlide'),null)
+ assert.equal(run('gesture.mode'),'fan-angle')
+ assert.ok(Math.abs(run('gesture.startAmount')-moving)<.001)
+ assert.ok(Math.abs(run('gesture.cards.at(-1)._paper.x')-visual)<.001)
+ move(main,248,250,2);assert.ok(Math.abs(run('gesture.amount')-moving-18)<.001)
+ cancel(main,248,250,2);up(c,150,300,1);finishAnimations()
+ assert.ok(Math.abs(run('bundles[0].fanAmount')-moving)<.001)
+ elements.undo.click();assert.equal(run('bundles[0].open'),false)
+ assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),before)
+ console.log('PASS regrip interrupts active coast at its actual coordinates; cancellation and undo preserve the exact home')
+}
+{
+ init();run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render();toggleBundle(bundles[0])");finishAnimations()
+ const front=run('fanCards(bundles[0]).at(-1)'),full=run('bundles[0].fanAmount')
+ down(front,150,300,1);down(main,190,250,2);advance(10);move(main,142,250,2);advance(2)
+ up(main,142,250,2);up(front,150,300,1)
+ assert.equal(run('bundles[0].open'),false);assert.ok(run('chainGlide'))
+ advance(16)
+ const current=run('chainGlide.amount')
+ assert.ok(current>0&&current<full)
+ // A plain board touch also stops a closing coast, not just a regrip.
+ down(main,30,500,1);assert.equal(run('chainGlide'),null)
+ assert.equal(run('bundles[0].open'),true);assert.ok(Math.abs(run('bundles[0].fanAmount')-current)<.001)
+ cancel(main,30,500,1);finishAnimations()
+ assert.equal(run('bundles[0].ids.length'),6)
+ console.log('PASS a fresh board touch catches a closing chain before it reaches the folded destination')
+}
 {
  init();run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")
  const c=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
- const a={x:150,y:300},b={x:190,y:250}
- down(c,a.x,a.y,1);down(main,b.x,b.y,2);advance(18);move(main,b.x+31,b.y,2);advance(7);up(main,b.x+31,b.y,2);up(c,a.x,a.y,1)
- assert.equal(run('bundles[0].fanAmount'),run('bundles[0].fanTravel'));finishAnimations()
- assert.equal(run('visibleCards().length'),6)
- const front=run('fanCards(bundles[0]).at(-1)')
- down(front,a.x,a.y,1);down(main,b.x,b.y,2);advance(18);move(main,b.x-31,b.y,2);advance(7);up(main,b.x-31,b.y,2);up(front,a.x,a.y,1);finishAnimations()
- assert.equal(run('bundles[0].open'),false)
- console.log('PASS short quick flick extends fully; short quick reverse flick gathers fully')
+ down(c,150,300,1);down(main,190,250,2);advance(80);move(main,310,250,2)
+ advance(18);move(main,280,250,2);advance(3);up(main,280,250,2);up(c,150,300,1)
+ assert.ok(run('bundles[0].fanAmount')<90||!run('bundles[0].open'))
+ finishAnimations()
+ init();reduced=true;run("notes=samples.map(n=>({...n}));render();bundles=[{ids:notes.map(n=>n.id),open:false}];render()")
+ const c2=elements.board.children.find(e=>e.classList.contains('bundle-folded'))
+ down(c2,150,300,1);down(main,190,250,2);advance(14);move(main,230,250,2);advance(5);up(main,230,250,2);up(c2,150,300,1)
+ assert.equal(run('bundles[0].fanAmount'),40);assert.equal(run('chainGlide'),null)
+ console.log('PASS last-moment reversal governs inertia; reduced motion suppresses gliding')
 }
 {
  init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")

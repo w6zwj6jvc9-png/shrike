@@ -45,7 +45,7 @@ let notes=[],deleted=[],db,X=0,Y=0,z=1,boardReady=false,cloudSync=null
 const syncDialog=document.querySelector('#cloudDialog')
 const bundlesEnabled=true
 const activeArrivals=new Map()
-let bundles=[]
+let bundles=[],chainGlide=null
 const FAN_SHAPE=4,CHAIN_SLOP=7,CHAIN_COMMIT=18,CHAIN_CLOSE=12
 function chainDirection(v){
  const x=Number(v?.x),y=Number(v?.y),d=Math.hypot(x,y)
@@ -121,6 +121,39 @@ function fanOpenOpacity(layout,i,amount){
  if(i===layout.last)return 1
  const gap=chainOffset(layout,i+1,amount)-chainOffset(layout,i,amount)
  return clamp(gap/Math.max(.001,Math.min(8/z,layout.step*.3)),0,1)
+}
+// Direction-sensitive inertial travel. Use the most recent stroke, not
+// the total gesture displacement: a last-moment reversal is meaningful.
+function chainReleaseSpeed(g,time){
+ const a=g.motion||[],d=g.direction
+ if(!d||a.length<2)return 0
+ const release=Number.isFinite(time)?time:a.at(-1).t
+ const projection=p=>p.x*d.x+p.y*d.y
+ let last=a.length-1
+ while(last>0&&Math.abs(projection(a[last])-projection(a[last-1]))<.5)last--
+ if(last===0||release-a[last].t>55)return 0
+ const sign=Math.sign(projection(a[last])-projection(a[last-1]))
+ let first=last-1
+ while(first>0&&a[last].t-a[first-1].t<=65){
+  const dx=projection(a[first])-projection(a[first-1])
+  if(Math.abs(dx)>.5&&Math.sign(dx)!==sign)break
+  first--
+ }
+ const dt=release-a[first].t
+ if(dt<8)return 0
+ return clamp((projection(a[last])-projection(a[first]))/dt,-2.4,2.4)
+}
+function chainReleasePlan(g,time){
+ const speed=chainReleaseSpeed(g,time),s=Math.abs(speed)
+ // Constant deceleration gives faster strokes disproportionately more
+ // travel. At the boundary, brake just hard enough to land without bounce.
+ const coastMs=reducedMotion()||s<.12?0:Math.min(340,s/.0065)
+ const drift=s*coastMs*.5*Math.sign(speed)
+ let target=clamp(g.amount+drift/z,0,g.layout.travel)
+ if(target*z<(g.wasOpen?CHAIN_CLOSE:CHAIN_COMMIT))target=0
+ const travel=Math.abs(target-g.amount)*z
+ const duration=travel<.5?0:coastMs&&s>.12?clamp(2*travel/s,16,340):clamp(travel*2.1,90,170)
+ return {speed,target,duration}
 }
 function applyFanShape(g,entries,amount,direction=g.fanDirection,layout=fanLayout(g,entries,direction)){
  if(!layout)return null
@@ -199,6 +232,70 @@ function animateFanClose(ids,from,layout,amount=layout?.travel){
   c._flipAnimation=a
   a.onfinish=()=>{if(c._flipAnimation===a){c._flipAnimation=null;c.classList.remove('is-fan-closing');c.style.removeProperty?.('--angle-layer')}}
  }
+}
+// A single clock moves the entire chain after release. The destination
+// is saved before animation, but a fresh touch adopts the live position.
+function paintChainGlide(glide,amount,t){
+ const {layout,cards,from,initial}=glide
+ glide.amount=amount
+ for(let i=0;i<cards.length;i++){
+  const c=cards[i],p=paperFor(c),q=fanShapePose(layout,i,amount),a=from[i],b=initial[i]
+  q.x+=(a.x-b.x)*(1-t);q.y+=(a.y-b.y)*(1-t);q.r+=((a.r||0)-b.r)*(1-t)
+  Object.assign(p,q,{a:fanOpenOpacity(layout,i,amount),s:1,b:0,mx:0,my:0,drive:0})
+  c.classList.toggle('is-fan-spreading',amount*z>3)
+  drawPaper(p)
+ }
+}
+function stopChainGlide(useCurrent=false){
+ const glide=chainGlide
+ if(!glide)return false
+ chainGlide=null;motionEngine.remove(glide.job)
+ const current=useCurrent?glide.cards.map(c=>{const p=paperFor(c);return {id:c.note.id,x:p.x,y:p.y,r:p.r}}):null
+ for(const c of glide.cards){
+  c.classList.remove('is-angle-fan','is-fan-spreading');c.style.removeProperty?.('--angle-layer')
+  restorePaper(c,false)
+ }
+ if(!useCurrent)return true
+ const group=bundles.find(g=>g.ids.length===glide.ids.length&&g.ids.every((id,i)=>id===glide.ids[i]))
+ if(!group)return true
+ group.home=glide.home.map(v=>({...v}))
+ if(glide.amount*z<CHAIN_CLOSE)closeFan(group)
+ else{
+  Object.assign(group,{open:true,fanShape:FAN_SHAPE,fanAmount:glide.amount,fanTravel:glide.layout.travel,fanDirection:glide.layout.direction})
+  delete group.fanAngle
+  for(const pose of current){
+   const n=notes.find(n=>n.id===pose.id)
+   if(n)Object.assign(n,{x:pose.x,y:pose.y,r:pose.r})
+  }
+ }
+ const anchorId=gesture?.mode==='fan-rest'?gesture.card?.note.id:null
+ render()
+ if(anchorId){
+  const anchor=notes.find(n=>n.id===anchorId),g=anchor&&bundleFor(anchor)
+  if(g)gesture.card=g.open?fanCards(g).find(c=>c.note.id===anchorId):fanCards(g).at(-1)
+ }
+ persist()
+ return true
+}
+function animateChainRelease(ids,layout,fromAmount,plan,visuals,home){
+ if(reducedMotion()||plan.duration<=0)return
+ const group=bundles.find(g=>g.ids.length===ids.length&&g.ids.every((id,i)=>id===ids[i]))
+ if(!group)return
+ const cards=fanCards(group),from=cards.map(c=>visuals.find(v=>v.id===c.note.id)||c.note)
+ const glide={ids:[...ids],cards,layout,home,from,initial:cards.map((c,i)=>fanShapePose(layout,i,fromAmount)),amount:fromAmount,elapsed:0,job:null}
+ for(let i=0;i<cards.length;i++){
+  cards[i].classList.add('is-angle-fan');cards[i].style.setProperty('--angle-layer',String(i))
+ }
+ chainGlide=glide;paintChainGlide(glide,fromAmount,0)
+ glide.job=(dt,_now,elapsed)=>{
+  if(chainGlide!==glide)return false
+  glide.elapsed+=elapsed>100?plan.duration:(Number.isFinite(elapsed)?Math.max(0,elapsed):dt)
+  const u=clamp(glide.elapsed/plan.duration,0,1),t=u*(2-u)
+  paintChainGlide(glide,fromAmount+(plan.target-fromAmount)*t,t)
+  if(u<1)return true
+  stopChainGlide(false);return false
+ }
+ motionEngine.add(glide.job)
 }
 function toggleBundle(g){
  if(gesture||!g||!bundles.includes(g))return
@@ -772,6 +869,7 @@ function noteTransform(n,dx=0,dy=0,dr=0,s=1){
 }
 function position(el,n){el.style.transform=noteTransform(n)}
 function render(){
+ stopChainGlide(false)
  if(!gesture&&shareDock&&!shareDock.hidden)hideShareDrop(null)
  if(cornerPull)finishCornerPull(cornerPull,'cancel')
  ensureBundleIds();cleanBundles()
@@ -2193,32 +2291,33 @@ function updateAngleFan(g,id,time){
  g.amount=clamp(g.startAmount+distance/z,0,g.layout.travel)
  drawAngleFan(g)
 }
-function finishAngleFan(g,cancelled){
+function finishAngleFan(g,cancelled,time){
  for(const c of g.cards){c.classList.remove('is-angle-fan','is-fan-spreading');c.style.removeProperty?.('--angle-layer')}
  const delta=(g.amount-g.startAmount)*z,d=g.direction
- const v=motionVelocity(g),speed=d?v.x*d.x+v.y*d.y:0
- let target=g.amount
- if(Math.abs(delta)>=16&&Math.abs(speed)>.55&&Math.sign(delta)===Math.sign(speed))target=speed>0?g.layout.travel:0
- if(cancelled||!bundles.includes(g.group)||!d||Math.abs(delta)<.5||(!g.wasOpen&&target*z<CHAIN_COMMIT)){
+ const plan=chainReleasePlan(g,time),target=plan.target
+ if(cancelled||!bundles.includes(g.group)||!d||
+    (Math.abs(delta)<.5&&Math.abs(target-g.startAmount)*z<.5)||
+    (!g.wasOpen&&target*z<CHAIN_COMMIT)){
   for(const c of g.cards)restorePaper(c,!cancelled&&Math.abs(delta)>1)
   return
  }
  remember(g.before)
  const from=fanVisuals(g.group),ids=[...g.group.ids]
- if(target*z<CHAIN_CLOSE){
-  closeFan(g.group);render();if(g.amount*z>1.5)animateFanClose(ids,from,g.layout,g.amount)
+ const home=(g.group.home||bundleNotes(g.group).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}))).map(v=>({...v}))
+ if(target===0){
+  closeFan(g.group);render()
  }else{
   if(!g.wasOpen){
    for(const other of bundles)if(other!==g.group&&other.open)closeFan(other)
-   g.group.home=bundleNotes(g.group).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}))
+   g.group.home=home
   }
   Object.assign(g.group,{open:true,fanAmount:target,fanTravel:g.layout.travel,fanDirection:d,fanShape:FAN_SHAPE})
   delete g.group.fanAngle
   if(target!==g.amount)applyFanShape(g.group,g.cards,target,d,g.layout)
   else for(const c of g.cards){const p=paperFor(c),n=c.note;n.x=p.x;n.y=p.y;n.r=p.r}
   render()
-  if(target>g.amount)animateFanOpen(ids,g.layout,g.amount,target,from)
  }
+ if(plan.duration>0&&Math.abs(target-g.amount)*z>.5)animateChainRelease(ids,g.layout,g.amount,plan,from,home)
  persist()
 }
 function startPinch(candidate){
@@ -2287,8 +2386,14 @@ main.addEventListener('contextmenu',e=>{
 })
 main.onpointerdown=e=>{
  if(gesture?.mode==='fan-ended'||cornerPull||capturePull||composePull||e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ let target=e.target
+ if(chainGlide){
+  const id=target.closest?.('article:not(.is-deleting)')?.note?.id
+  stopChainGlide(true)
+  target=document.elementFromPoint?.(e.clientX,e.clientY)||[...board.children].find(c=>c.note?.id===id)||main
+ }
  if(points.size===1&&!points.has(e.pointerId)){
-  const candidate=e.target.closest('article:not(.is-deleting)'),first=points.values().next().value
+  const candidate=target.closest('article:not(.is-deleting)'),first=points.values().next().value
   const group=angleFanGroup(gesture),near=group?null:nearbyFanAnchor(gesture,candidate,first)
   if(group||near){
    // A deliberate hold + tap on a different card still collects it.
@@ -2304,24 +2409,24 @@ main.onpointerdown=e=>{
  if(gesture?.mode==='fan-rest')return
  if(gesture?.mode==='hold'&&points.size===1&&!points.has(e.pointerId)){
   if(gesture.collectTap)return
-  const candidate=e.target.closest('article:not(.is-deleting)')
+  const candidate=target.closest('article:not(.is-deleting)')
   if(canCollect(gesture,candidate)){beginCollectTap(gesture,candidate,e);return}
   // Once a stack is being collected, a stray second touch cannot switch
   // the primary finger into resize mode or drop the stack.
   if(gesture.pickedIds?.size)return
  }
- if(e.target.closest?.('.bundle-toggle')||e.target.closest?.('.card-control'))return
+ if(target.closest?.('.bundle-toggle')||target.closest?.('.card-control'))return
  stopBoardGlide()
  const p=point(e)
  try{main.setPointerCapture(e.pointerId)}catch{}
  points.set(e.pointerId,p)
- if(points.size===2){startPinch(e.target.closest('article:not(.is-deleting)'));return}
- const card=e.target.closest('article:not(.is-deleting)')
+ if(points.size===2){startPinch(target.closest('article:not(.is-deleting)'));return}
+ const card=target.closest('article:not(.is-deleting)')
  if(card){clearSettle(card);card.classList.add('is-pressed')}
  const paper=card?paperFor(card):null,fanGroup=openFanFor(card)
  if(paper)grabAnchor(paper,p)
  gesture={
-  mode:fanGroup?'fan-touch':card?'press':'pan',fanGroup,card,start:p,pressedAt:e.timeStamp,link:e.target.closest('a'),
+  mode:fanGroup?'fan-touch':card?'press':'pan',fanGroup,card,start:p,pressedAt:e.timeStamp,link:target.closest('a'),
   changed:false,panStarted:false,
   startPaper:paper?{x:paper.x,y:paper.y,r:paper.r,a:paper.a,s:paper.s,b:paper.b}:null
  }
@@ -2417,7 +2522,7 @@ function endPointer(e,cancelled){
  clearHold()
  if(!g)return
  if(g.mode==='fan-angle'){
-  gesture=null;finishAngleFan(g,cancelled)
+  gesture=null;finishAngleFan(g,cancelled,e.timeStamp)
   if(points.size){
    const anchor=points.has(g.pivotId)&&!cancelled&&[...board.children].find(c=>c.note?.id===g.anchorId)
    const group=anchor&&bundleFor(anchor.note)
