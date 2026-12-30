@@ -276,8 +276,6 @@ article>.archive-mesh{display:block;position:absolute;z-index:4;pointer-events:n
 /* Hayanie: the board stores bundles as a local arrangement, not new copies. */
 article.bundle-hidden{visibility:hidden!important;pointer-events:none!important}
 article.bundle-folded{--paper-shadow:3px 3px 0 -1px #c7baa2,5px 6px 0 -1px #847762,calc(5px + var(--bundle-depth)*1px) calc(8px + var(--bundle-depth)*1px) 0 -1px #c2b39b,6px 10px 9px #201a1555}
-article>.bundle-toggle{position:absolute;z-index:8;right:5px;top:5px;min-width:28px;height:26px;padding:0 7px;border-radius:4px;background:#2f2b23e8;color:#f2e9d8;border:1px solid #e6d9bf70;font:600 12px/1 system-ui;box-shadow:0 1px 2px #17141130;touch-action:manipulation}
-article>.bundle-toggle.bundle-open{background:#736656;color:#fff7e6}
 article>.spike-mark{position:absolute;z-index:7;top:5px;left:calc(50% - 8px);width:26px;height:5px;transform:rotate(-48deg);transform-origin:25% 50%;border-radius:5px 90% 90% 5px;background:linear-gradient(180deg,#c2ae8a 0%,#776346 27%,#372e22 62%,#544431 100%);box-shadow:1px 2px 2px #1f190f60;pointer-events:none}
 article.is-spiked:before{background:#382e21}
 article.link>.spike-mark{left:17px;top:16px}
@@ -286,7 +284,6 @@ article.spike-armed{outline:2px solid #b4a080;outline-offset:3px}
 .swipe-track.swipe-protected,.swipe-track.swipe-protected.is-armed{background:#625749}
 
 article.bundle-target{outline:1.5px solid #dfcc9e;outline-offset:4px}
-article>.bundle-toggle::before{content:'';position:absolute;inset:-7px}
 
 /* Reverse face: the original face stays in the layout, even when hidden.
    A discreet paper corner is the only additional affordance on the front. */
@@ -319,13 +316,6 @@ article.is-flipped.memo.peach>.card-back{background:linear-gradient(145deg,#e8d1
 .back-date{color:#85735d;font-size:11px;line-height:1.35;margin-bottom:3px;font-variant-numeric:tabular-nums}
 .back-source{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#66533e;margin-bottom:2px}
 .back-note{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.back-actions{display:flex;align-items:center;gap:6px;flex:none}
-article .back-actions button{min-width:36px;width:36px;min-height:32px;height:32px;border-radius:5px;padding:5px;color:#5c4934;background:#7d674721;touch-action:manipulation}
-article .back-actions svg{width:17px;height:17px;stroke-width:1.7}
-article>.bundle-share{position:absolute;z-index:8;right:44px;top:5px;width:28px;height:26px;min-width:28px;min-height:26px;border-radius:4px;background:#736656;color:#fff7e6;padding:4px;border:1px solid #e6d9bf70}
-article>.bundle-share svg{width:16px;height:16px}
-article.is-flipped>.bundle-toggle,article.is-flipped>.bundle-share{top:4px}
-article.is-flipped:has(>.bundle-toggle)>.card-back{padding-top:28px}
 /* A short memo remains the exact same sheet on either face. Put the
    controls alongside the details instead of increasing its height. */
 article.is-flipped.is-compact-back>.card-back{
@@ -335,11 +325,7 @@ article.is-flipped.is-compact-back>.card-back .back-details{min-width:0;max-heig
 article.is-flipped.is-compact-back>.card-back .back-date,
 article.is-flipped.is-compact-back>.card-back .back-source{font-size:10px;line-height:1.25;margin-bottom:1px}
 article.is-flipped.is-compact-back>.card-back .back-note{font-size:12px;line-height:1.3;-webkit-line-clamp:2}
-article.is-flipped.is-compact-back>.card-back .back-actions{gap:3px}
-article.is-flipped.is-compact-back>.card-back .back-actions button{width:28px;min-width:28px;height:28px;min-height:28px;padding:4px}
-article.is-flipped.is-compact-back:has(>.bundle-toggle)>.card-back{padding-top:28px}
 
-article .card-back button:active,article .bundle-share:active{opacity:.65}
 dialog .dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 #backDialog,#shareDialog{max-height:calc(100dvh - 30px);overflow:auto}
 #backDialog label{display:block;font-size:13px;margin-top:9px;color:#645643}
@@ -362,19 +348,12 @@ dialog .dialog-heading{display:flex;align-items:center;justify-content:space-bet
 article.is-collecting-away{z-index:21;pointer-events:none!important}
 article.is-collected{visibility:hidden!important;pointer-events:none!important}
 article.is-collecting{--paper-shadow:3px 3px 0 -1px #c7baa2,5px 6px 0 -1px #847762,calc(5px + var(--bundle-depth)*1px) calc(8px + var(--bundle-depth)*1px) 0 -1px #c2b39b,6px 10px 9px #201a1555}
-article.is-collecting>.bundle-toggle,article.is-collecting>.bundle-share,article.is-collecting>.bundle-split{visibility:hidden}
 article>.collect-badge{
  position:absolute;z-index:10;top:5px;right:5px;min-width:28px;height:26px;padding:0 7px;
  display:flex;align-items:center;justify-content:center;border-radius:4px;
  background:#3d3529;color:#f2e9d8;border:1px solid #e6d9bf70;
  font:600 12px/1 system-ui;box-shadow:0 1px 3px #17141150;pointer-events:none;
 }
-article>.bundle-split{
- position:absolute;z-index:8;right:82px;top:5px;width:28px;height:26px;min-width:28px;min-height:26px;
- border-radius:4px;background:#736656;color:#fff7e6;padding:4px;border:1px solid #e6d9bf70;
-}
-article>.bundle-split svg{width:16px;height:16px;stroke-width:1.6}
-article>.bundle-split::before,article>.bundle-share::before{content:"";position:absolute;inset:-5px}
 
 /* Capture stays in the toolbar. Only the current piece of paper floats. */
 nav #capture{touch-action:none;-webkit-touch-callout:default}
@@ -404,14 +383,6 @@ article.is-arriving{visibility:hidden!important;pointer-events:none!important}
 #quickSend{width:44px;height:44px;flex:none;background:#5b4e3e;border-radius:8px}
 #quickSend svg{stroke-width:1.6}
 body.is-quick-composing nav,body.is-quick-composing #boardTools,body.is-quick-composing aside{visibility:hidden;pointer-events:none}
-article>.bundle-delete{
- position:absolute;z-index:8;right:120px;top:5px;width:28px;height:26px;min-width:28px;min-height:26px;
- border-radius:4px;background:#736656;color:#fff7e6;padding:4px;border:1px solid #e6d9bf70;
-}
-article>.bundle-delete svg{width:16px;height:16px;stroke-width:1.5}
-article>.bundle-delete::before{content:"";position:absolute;inset:-5px}
-article.is-collecting>.bundle-delete{visibility:hidden}
-article.is-flipped>.bundle-delete{top:4px}
 @media(max-width:370px){
  nav{right:8px;padding:4px 5px}
  nav button{width:44px;min-width:44px}
@@ -452,14 +423,23 @@ article.is-flipped>.bundle-delete{top:4px}
    Only its contents change: its size and screen position stay fixed. */
 nav.is-share-drag{z-index:40}
 nav.is-share-drag>button{visibility:hidden;pointer-events:none}
-#shareDrop{
+#shareDrop,#splitDrop{
  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;
  border-radius:inherit;border:1px solid #d7cdbb60;color:var(--ivory);
  font:500 14px/1 system-ui;pointer-events:none;
  transition:background-color 110ms ease,color 110ms ease,border-color 110ms ease;
 }
-#shareDrop[hidden]{display:none}
-#shareDrop svg{width:23px;height:23px;stroke-width:1.6;transition:transform 110ms ease}
-#shareDrop.is-ready{background:#e4d3b4;color:#2c251d;border-color:#eadfcb}
-#shareDrop.is-ready svg{transform:translateY(-2px) scale(1.12)}
-@media(prefers-reduced-motion:reduce){#shareDrop,#shareDrop svg{transition:none}}
+#shareDrop[hidden],#splitDrop[hidden]{display:none}
+#shareDrop svg,#splitDrop svg{width:23px;height:23px;stroke-width:1.6;transition:transform 110ms ease}
+#shareDrop.is-ready,#splitDrop.is-ready{background:#e4d3b4;color:#2c251d;border-color:#eadfcb}
+#shareDrop.is-ready svg,#splitDrop.is-ready svg{transform:translateY(-2px) scale(1.12)}
+@media(prefers-reduced-motion:reduce){#shareDrop,#splitDrop,#shareDrop svg,#splitDrop svg{transition:none}}
+
+/* Fanned paper stays in the same board coordinate system and at its
+   original size. The stack edge itself replaces buttons and badges. */
+article.bundle-fanned:not(.is-lifted):not(.is-swiping):not(.is-settling):not(.is-deleting):not(.is-collecting-away){z-index:var(--fan-layer,10)}
+article.bundle-fanned.is-fan-preview{z-index:20!important}
+article.bundle-hidden.is-fan-closing{visibility:visible!important;pointer-events:none!important;z-index:12}
+article.bundle-folded.is-fan-closing{z-index:13}
+nav.is-bundle-drag #splitDrop{right:50%;border-radius:inherit;border-top-right-radius:7px;border-bottom-right-radius:7px;margin-right:3px}
+nav.is-bundle-drag #shareDrop{left:50%;border-radius:inherit;border-top-left-radius:7px;border-bottom-left-radius:7px;margin-left:3px}

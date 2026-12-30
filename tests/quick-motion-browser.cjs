@@ -111,6 +111,25 @@ async function main(){
   assert.deepEqual(await geometry(),front)
   assert.deepEqual(errors,[])
   console.log('PASS real browser: held card drop shares once and restores original geometry and face')
+  // Fan CSS and actual DOM hit regions at a mobile viewport. Create an
+  // isolated stack in the test browser, leaving the normal app workflow intact.
+  await page.evaluate(()=>{const ns=notes.slice(0,3);bundles=[{ids:ns.map(n=>n.id),open:false}];render();toggleBundle(bundles[0])})
+  await page.waitForTimeout(650)
+  const fanned=page.locator('article.bundle-fanned')
+  assert.equal(await fanned.count(),3)
+  const fanGeometry=await fanned.evaluateAll(els=>els.map(el=>({r:el.note.r,rect:el.getBoundingClientRect().toJSON(),size:el.note.size||1,buttons:[...el.querySelectorAll('button')].filter(b=>!b.classList.contains('card-corner')).length})))
+  assert.equal(new Set(fanGeometry.map(g=>g.r)).size,3)
+  assert.ok(fanGeometry.every(g=>g.buttons===0&&g.rect.width>0&&g.rect.height>0))
+  assert.equal(await page.locator('#splitDrop').isVisible(),false)
+  const homes=await page.evaluate(()=>JSON.stringify(bundles[0].home))
+  await page.evaluate(()=>closeOpenFans())
+  await page.waitForTimeout(250)
+  assert.equal(await fanned.count(),0)
+  assert.equal(await page.locator('article.bundle-folded').count(),1)
+  assert.equal(await page.evaluate(h=>JSON.stringify(JSON.parse(h).map(v=>{const n=notes.find(n=>n.id===v.id);return {id:n.id,x:n.x,y:n.y,r:n.r}}))===h,homes),true)
+  assert.deepEqual(errors,[])
+  console.log('PASS real browser: fan uses distinct physical angles, no card buttons, and restores its stack layout')
+
 
 
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve))}

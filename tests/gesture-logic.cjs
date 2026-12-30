@@ -594,13 +594,21 @@ assert.equal(run('visibleCards().length'),3);assert.ok(saved.bundles.length);
 assert.ok(run('materialFor(notes.find(n=>n.id===bundles[0].ids.at(-1))).mass')>2);
 console.log('PASS deliberate hold overlap creates one heavier bundle with all members intact');
 let head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
+const beforeFan=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+assert.ok(!head.children.some(c=>c.classList?.contains('bundle-toggle')))
 down(head);up(head,200,200);assert.equal(run('bundles[0].open'),true);
-assert.equal(run('visibleCards().length'),4);
+assert.equal(run('visibleCards().length'),4);assert.equal(run('bundles[0].home.length'),2);
+assert.notEqual(moving.r,target.r);assert.equal(run('fanCards(bundles[0]).every(c=>c.classList.contains("bundle-fanned"))'),true);
 assert.equal(elements.editor.open,false);
-run('toggleBundle(bundles[0])');assert.equal(run('visibleCards().length'),3);
+finishAnimations()
+down(main,40,500);up(main,40,500);assert.equal(run('visibleCards().length'),3);
+assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),beforeFan)
+console.log('PASS fan opens with individual angles and no card buttons; tapping background returns exact layout')
 head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
-swipe(head,120);assert.equal(noteCount(),4);assert.equal(run('bundles[0].open'),true);
-console.log('PASS collapsed bundle expands with a tap or left swipe and can be closed again');
+swipe(head,120);assert.equal(noteCount(),2);assert.equal(run('bundles.length'),0);elements.undo.click()
+assert.equal(noteCount(),4);assert.equal(run('bundles[0].open'),false)
+console.log('PASS left swipe deletes a folded bundle rather than opening it; undo restores the whole bundle')
+head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));down(head);up(head,200,200);finishAnimations()
 let member=elements.board.children.find(e=>e.note===moving);
 down(member);advance(151);move(member,800,840);up(member,800,840);finishAnimations();
 assert.equal(run('bundles.length'),0);assert.equal(noteCount(),4);
@@ -611,9 +619,9 @@ head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));
 down(head);move(head,320,200);up(head,320,200);assert.equal(moving.spiked,true);assert.equal(target.spiked,true);
 assert.equal(run('deleteBundle(bundles[0])'),false);assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
 elements.undo.click();assert.equal(moving.spiked,false);assert.equal(target.spiked,false);
-run('toggleBundle(bundles[0])');const deleteHead=elements.board.children.find(e=>e.children.some(c=>c.classList?.contains('bundle-delete')));deleteHead.children.find(c=>c.classList?.contains('bundle-delete')).click();
+head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));swipe(head,120);
 assert.equal(noteCount(),2);assert.equal(run('bundles.length'),0);elements.undo.click();assert.equal(noteCount(),4);assert.equal(run('bundles.length'),1);
-console.log('PASS protected bundles cannot be deleted; expanded bundle removal and undo preserve other cards');
+console.log('PASS protected bundles cannot be deleted; folded bundle removal and undo preserve other cards');
 
 
 init();
@@ -673,19 +681,38 @@ console.log('PASS collecting an individual open-bundle card leaves unselected me
 
 init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:true}];render()")
 const unbundleBefore=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
-const splitHead=card(2),splitButton=splitHead.children.find(e=>e.classList.contains('bundle-split'))
-assert.ok(splitButton);splitButton.click()
+run('unbundle(bundles[0])')
 assert.equal(run('bundles.length'),0);assert.equal(run('visibleCards().length'),4)
 assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),unbundleBefore)
 elements.undo.click();assert.equal(run('bundles.length'),1);assert.equal(run('bundles[0].open'),true)
 console.log('PASS one action dissolves the entire open bundle without deleting or rearranging anything; undo restores it')
 
+// Fan pinch on two cards differs from a normal board/card pinch.
+init();run("bundles=[{ids:notes.slice(0,3).map(n=>n.id),open:false}];render()")
+const initialFanLayout=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));down(head);up(head,200,200);finishAnimations()
+const openedFanLayout=run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))')
+let fanA=elements.board.children.find(e=>e.note===run('notes[0]')),fanB=elements.board.children.find(e=>e.note===run('notes[2]'))
+down(fanA,100,200,1);down(fanB,250,200,2);assert.equal(run('gesture.mode'),'fan-pinch')
+move(fanB,220,200,2);assert.ok(run('gesture.progress')<1);assert.equal(run('z'),1)
+cancel(fanB,220,200,2);up(fanA,100,200,1);finishAnimations()
+assert.equal(run('bundles[0].open'),true);assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),openedFanLayout)
+down(fanA,100,200,1);down(fanB,250,200,2);move(fanB,150,200,2)
+assert.ok(run('gesture.progress')<.52);up(fanB,150,200,2);up(fanA,100,200,1);finishAnimations()
+assert.equal(run('bundles[0].open'),false);assert.equal(run('z'),1);assert.equal(run('JSON.stringify(notes.map(n=>[n.x,n.y,n.r,n.size]))'),initialFanLayout)
+console.log('PASS real fan pinch follows finger spacing, cancellation reopens, closing returns original layout without board zoom')
+head=elements.board.children.find(e=>e.classList.contains('bundle-folded'));down(head);up(head,200,200);finishAnimations()
+fanA=elements.board.children.find(e=>e.note===run('notes[0]'))
+const rim=run("(()=>{const n=notes[0],c=fanCards(bundles[0])[0],a=n.r*Math.PI/180,m=cardMetrics(c),dy=-m.h*.43*noteSize(n);return {x:X+n.x+m.w/2-Math.sin(a)*dy,y:60+Y+n.y+m.h/2+Math.cos(a)*dy}})()")
+down(fanA,rim.x,rim.y);move(fanA,rim.x+45,rim.y);assert.equal(run('gesture.mode'),'fan-scrub');assert.ok(run('gesture.preview.classList.contains("is-fan-preview")'))
+up(fanA,rim.x+45,rim.y);finishAnimations();assert.equal(run('notes.length'),4);assert.equal(run('bundles[0].open'),true);assert.ok(!elements.board.children.some(e=>e.classList.contains('is-fan-preview')))
+console.log('PASS sliding the fan rim lifts the chosen sheet without deleting, spiking or moving the board')
 // Full v25 UI in an independent board, ensuring old tests remain exact.
 const api=require('../card-sharing.js')
-const rearIds=['shareDrop','backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
+const rearIds=['splitDrop','shareDrop','backDialog','backCancel','backDate','backOriginal','backSource','backText','shareDialog','shareClose','shareTitle','sharePreview','shareStatus','shareCopy','shareNative','shareImages','shareDownloads']
 const e2=Object.fromEntries([...ids,...rearIds].map(id=>[id,new El(id.endsWith('Dialog')||id==='guide'||id==='editor'?'dialog':'div')]))
 const main2=new El('main'),area2=new El('textarea'),nav2=new El('nav');main2.append(e2.board);e2.quickComposer.hidden=true;nav2.append(e2.capture)
-e2.shareDrop.hidden=true;e2.shareDrop.getBoundingClientRect=()=>({left:70,right:330,top:700,bottom:754,width:260,height:54});nav2.append(e2.shareDrop)
+e2.shareDrop.hidden=true;e2.splitDrop.hidden=true;e2.shareDrop.getBoundingClientRect=()=>({left:nav2.classList.contains('is-bundle-drag')?206:70,right:330,top:700,bottom:754,width:260,height:54});e2.splitDrop.getBoundingClientRect=()=>({left:70,right:194,top:700,bottom:754,width:124,height:54});nav2.append(e2.shareDrop,e2.splitDrop)
 const body2=new El('body');body2.append(main2,nav2,e2.quickComposer)
 const d2={body:body2,querySelector:q=>({main:main2,textarea:area2,nav:nav2,...Object.fromEntries([...ids,...rearIds].map(id=>['#'+id,e2[id]]))})[q],createElement:t=>new El(t)}
 const shared=[],navi={share:async data=>{shared.push(data)},canShare:()=>true,clipboard:{writeText:async text=>shared.push({copied:text})}}
@@ -703,9 +730,8 @@ assert.equal(sheet.classList.contains('is-flipped'),true);assert.ok(sheet._backP
 assert.equal(sheet._frontContent[0].inert,true);assert.equal(r2('gesture'),null);assert.deepEqual([sheet.note.x,sheet.note.y,sheet.note.r,sheet.note.size],pos)
 corner.onclick({detail:1,stopPropagation(){}});assert.equal(sheet.classList.contains('is-flipped'),true)
 console.log('PASS corner swipe flips once without changing card geometry or moving the board')
-const backActions=sheet._backPanel.children.find(el=>el.classList.contains('back-actions'))
-assert.equal(backActions.children.length,1);assert.ok(backActions.children[0].classList.contains('back-edit'))
-console.log('PASS rear face keeps only the edit button; sharing stays on the drag target')
+assert.ok(!sheet._backPanel.children.some(el=>el.classList.contains('back-actions')))
+console.log('PASS rear face has no visible buttons; the full paper remains tappable for editing')
 // The front's own intrinsic geometry stays in the layout on the reverse.
 const initialFaceHeight=sheet.offsetHeight
 corner.onpointerdown(cornerEvent(220,220));corner.onpointerup(cornerEvent(220,220))
@@ -784,7 +810,7 @@ e2.shareDialog.close();assert.equal(dock.hidden,true);assert.equal(r2('notes.len
 console.log('PASS image still preparing at release uses the existing file share panel, without losing the card')
 
 r2("notes[1].extra='data:image/png;base64,AAAA';notes[1].backText='写真の補足';bundles=[{ids:[notes[0].id,notes[1].id],open:true}];render()")
-assert.ok(e2.board.children.find(el=>el.note===r2('notes[1]')).children.some(el=>el.classList.contains('bundle-share')))
+assert.ok(!e2.board.children.find(el=>el.note===r2('notes[1]')).children.some(el=>el.classList.contains('bundle-share')))
 await r2('shareCards(bundleNotes(bundles[0]))')
 assert.equal(e2.shareDialog.open,true);assert.equal(r2('shareSession.files.length'),1)
 assert.ok(e2.sharePreview.value.includes('写真の補足'));assert.ok(e2.sharePreview.value.includes('週末のやること'))
@@ -796,7 +822,7 @@ console.log('PASS bundle share includes all members, actual original image bytes
 r2("bundles=[{ids:[notes[0].id,notes[2].id],open:false}];render()")
 const foldedBefore=r2('JSON.stringify({notes,bundles})')
 let shareHead=e2.board.children.find(el=>el.note===r2('notes[2]'))
-hold2(shareHead);move2(shareHead,200,727);await up2(shareHead,200,727)
+hold2(shareHead);assert.equal(e2.splitDrop.hidden,false);move2(shareHead,265,727);await up2(shareHead,265,727)
 assert.equal(r2('JSON.stringify({notes,bundles})'),foldedBefore)
 assert.ok(shared.at(-1).text.includes('週末のやること'));assert.ok(shared.at(-1).text.includes('旅の楽しみ'))
 console.log('PASS a folded bundle shares every member and returns to its original position, order and grouping')
@@ -809,6 +835,16 @@ assert.equal(r2('JSON.stringify({notes,bundles})'),collectBefore)
 assert.ok(shared.at(-1).text.includes('週末のやること'));assert.ok(shared.at(-1).text.includes('旅の楽しみ'))
 assert.equal(dock.hidden,true)
 console.log('PASS multiple collected cards share together without creating or changing any bundle')
+// The split drop is distinct from sharing and doesn't move notes to the tray.
+r2("bundles=[{ids:[notes[0].id,notes[1].id,notes[2].id],open:false}];render()")
+const splitBefore=r2('JSON.stringify({notes,bundles})'),shareTotal=shared.length
+let splitStack=e2.board.children.find(el=>el.note===r2('notes[2]'))
+hold2(splitStack);assert.equal(dock.hidden,false);assert.equal(e2.splitDrop.hidden,false)
+move2(splitStack,130,727);assert.ok(e2.splitDrop.classList.contains('is-ready'));assert.ok(!dock.classList.contains('is-ready'))
+await up2(splitStack,130,727);assert.equal(shared.length,shareTotal)
+assert.equal(r2('bundles.length'),0);assert.equal(r2('notes.length'),4);assert.equal(e2.splitDrop.hidden,true)
+e2.undo.click();assert.equal(r2('JSON.stringify({notes,bundles})'),splitBefore)
+console.log('PASS folded bundle splits through toolbar drop; no card is shared or lost; undo restores exact stack')
 const failedPlan=api.format([{type:'photo',text:'取得できない画像',extra:'data:text/plain,not-an-image'},{type:'quote',text:'引用',extra:'https://example.test/book',backText:'補足'}])
 const prepared=await api.prepare(failedPlan,'https://local.test/shrike/',new AbortController().signal)
 assert.deepEqual(prepared.unavailable,[1]);assert.equal(prepared.files.length,0);assert.ok(prepared.text.includes('引用'));assert.ok(prepared.text.includes('https://example.test/book'))
