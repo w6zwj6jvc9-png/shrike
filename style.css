@@ -448,14 +448,18 @@ article.is-flipped>.bundle-delete{top:4px}
 #captureNotice[hidden]{display:none}
 @media(max-width:760px){#captureNotice{bottom:calc(var(--bottom) + 64px)}}
 
-/* A paper copy follows the finger; the real card is never lifted or laid out again. */
-.share-pull-copy.capture-flight{max-height:none;box-shadow:2px 7px 12px #21180f65}
-.share-pull-copy .memo-body,.share-pull-copy .quote-text{display:block;-webkit-line-clamp:unset;overflow:visible}
-.share-copy-mark{
- position:absolute;right:8px;bottom:8px;display:flex;align-items:center;justify-content:center;
- width:34px;height:34px;border-radius:6px;background:var(--hardware);color:var(--ivory);
- opacity:0;pointer-events:none;z-index:4
+/* The normal toolbar doubles as a generous sharing drop target.
+   Only its contents change: its size and screen position stay fixed. */
+nav.is-share-drag{z-index:40}
+nav.is-share-drag>button{visibility:hidden;pointer-events:none}
+#shareDrop{
+ position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;
+ border-radius:inherit;border:1px solid #d7cdbb60;color:var(--ivory);
+ font:500 14px/1 system-ui;pointer-events:none;
+ transition:background-color 110ms ease,color 110ms ease,border-color 110ms ease;
 }
-.share-copy-mark svg{width:19px;height:19px;stroke-width:1.5}
-.share-pull-copy.is-share-ready .share-copy-mark{opacity:1}
-.share-pull-copy.is-share-ready{filter:brightness(1.035)}
+#shareDrop[hidden]{display:none}
+#shareDrop svg{width:23px;height:23px;stroke-width:1.6;transition:transform 110ms ease}
+#shareDrop.is-ready{background:#e4d3b4;color:#2c251d;border-color:#eadfcb}
+#shareDrop.is-ready svg{transform:translateY(-2px) scale(1.12)}
+@media(prefers-reduced-motion:reduce){#shareDrop,#shareDrop svg{transition:none}}
