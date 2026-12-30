@@ -21,15 +21,15 @@ class El {
  setAttribute(){}
  animate(frames,options){const a={frames,options,cancel(){this.cancelled=true}};animations.push(a);return a}
  showModal(){this.open=true} close(){this.open=false;this.onclose?.()}
- focus(){} blur(){} setCustomValidity(){} reportValidity(){}
+ focus(){this.focusCount=(this.focusCount||0)+1} blur(){} setCustomValidity(){} reportValidity(){}
  setPointerCapture(){} addEventListener(){}
  click(){this.clickCount=(this.clickCount||0)+1;this.onclick?.()}
  getBoundingClientRect(){return {left:0,top:60}}
 }
-const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureDialog','captureMessage','captureText','captureCancel','captureSave','captureRetry','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','quickComposer','quickText','quickSend']
-const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'||id==='captureDialog'?'dialog':'div')]))
+const ids=['board','undo','help','statusText','guide','editor','heading','detail','file','preview','removeNote','save','cancel','scale','plus','minus','capture','captureNotice','switchTextType','arrange','cardSize','sizeValue','boardTools','boardControls','memoHeading','memoHeadingRow','quickComposer','quickText','quickSend']
+const elements=Object.fromEntries(ids.map(id=>[id,new El(id==='guide'||id==='editor'?'dialog':'div')]))
 const main=new El('main'),area=new El('textarea'),nav=new El('nav')
-elements.quickComposer.hidden=true;elements.quickComposer.getBoundingClientRect=()=>({left:10,top:525,width:370,height:54})
+elements.captureNotice.hidden=true;elements.quickComposer.hidden=true;elements.quickComposer.getBoundingClientRect=()=>({left:10,top:525,width:370,height:54})
 const body=new El('body');nav.append(elements.capture);body.append(main,nav,elements.quickComposer)
 const document={body,querySelector:q=>({main,textarea:area,nav,...Object.fromEntries(ids.map(id=>['#'+id,elements[id]]))})[q],createElement:t=>new El(t)}
 main.append(elements.board)
@@ -38,7 +38,7 @@ vm.runInContext(js,context)
 const run=s=>vm.runInContext(s,context)
 const init=(zoom=1)=>{
   timers.clear();animations.length=0;elements.editor.close();reduced=false;for(const el of [...body.children])if(el.classList?.contains('capture-flight'))el.remove()
-  run("closeQuickComposer();discardPull(capturePull);capturePull=null;composePull=null;clipboardBusy=false;ignoreClipboardClick=false;ignoreComposeClick=false;stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));bundles=[];deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
+  run("clearCaptureNotice();closeQuickComposer();discardPull(capturePull);capturePull=null;composePull=null;clipboardBusy=false;ignoreClipboardClick=false;ignoreComposeClick=false;stopBoardGlide(false);motionEngine.clear();gesture=null;points.clear();boardReady=true;notes=samples.slice(0,4).map(n=>({...n}));bundles=[];deleted=[];X=Y=0;z="+zoom+";db={transaction:()=>({objectStore:()=>({put:x=>saveData(x)})})};render();transform()")
 }
 const noteCount=()=>run('notes.length')
 const card=i=>elements.board.querySelectorAll('article:not(.is-deleting)')[i]
@@ -427,10 +427,10 @@ elements.capture.onpointerdown(quickEvent(elements.capture,77,742));elements.cap
 console.log('PASS clipboard right flick spikes; returning to the toolbar or swiping left never reads or adds')
 init();context.navigator.clipboard={read:async()=>{throw Error('permission denied')}}
 await run('fromClipboard({spiked:true,launch:captureOrigin(capture)})')
-assert.equal(elements.captureDialog.open,true);assert.equal(noteCount(),4)
-elements.captureText.value='許可なしでも追加';await elements.captureDialog.form.onsubmit({preventDefault(){}})
-assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).spiked,true);assert.equal(elements.captureDialog.open,false)
-console.log('PASS denied clipboard permission falls back to native paste and preserves the spike intent')
+assert.equal(elements.captureNotice.hidden,false);assert.equal(noteCount(),4)
+assert.equal(elements.editor.open,false);assert.equal(elements.quickComposer.hidden,true)
+advance(3001);assert.equal(elements.captureNotice.hidden,true)
+console.log('PASS denied clipboard access shows only a brief notice; no editor, keyboard, or phantom card')
 init();reduced=true;nav.children[1].click();elements.quickText.value='動きを減らす';elements.quickSend.onclick();assert.equal(noteCount(),5);assert.equal(run('activeArrivals.size'),0);assert.equal(elements.quickComposer.hidden,true)
 console.log('PASS reduced-motion users still get instant capture and close without an arrival animation')
 init();clipboardReads=0
@@ -454,19 +454,20 @@ init();let richReads=0,textReads=0
 context.navigator.userAgent='iPhone';context.navigator.userActivation={isActive:true}
 context.navigator.clipboard={read:async()=>{richReads++;throw Error('rich read unavailable')},readText:async()=>{textReads++;return 'https://example.test/direct'}}
 await elements.capture.onclick({detail:1})
-assert.equal(richReads,1);assert.equal(textReads,1);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'link');assert.equal(elements.captureDialog.open,false)
+assert.equal(richReads,1);assert.equal(textReads,1);assert.equal(noteCount(),5);assert.equal(saved.notes.at(-1).type,'link');assert.equal(elements.captureNotice.hidden,true)
 console.log('PASS iOS immediate rich API rejection retries text read within explicit activation and avoids modal')
 init();richReads=textReads=0;context.navigator.userActivation.isActive=false
 context.navigator.clipboard={read:async()=>{richReads++;throw Error('permission denied')},readText:async()=>{textReads++;return '直接文字'}}
 await elements.capture.onclick({detail:1})
-assert.equal(textReads,0);assert.equal(elements.captureDialog.open,true);assert.equal(elements.captureRetry.hidden,false)
-await elements.captureRetry.onclick()
-assert.equal(textReads,1);assert.equal(noteCount(),5);assert.equal(elements.captureDialog.open,false)
-console.log('PASS if activation has expired, a fresh explicit text paste tap works without long-press, no duplicate automatic request')
+assert.equal(textReads,0);assert.equal(elements.captureNotice.hidden,false);assert.equal(elements.quickComposer.hidden,true)
+assert.equal(elements.editor.open,false)
+await elements.capture.onclick({detail:1})
+assert.equal(textReads,1);assert.equal(noteCount(),5);assert.equal(elements.captureNotice.hidden,true)
+console.log('PASS if rich read loses activation, a new tap on the same control tries direct text without a modal or keyboard')
 init();context.navigator.userActivation.isActive=true
 context.navigator.clipboard={read:async()=>{const e=Error('cancelled');e.name='AbortError';throw e},readText:async()=>{throw Error('must not auto retry')}}
-await elements.capture.onclick({detail:1});assert.equal(noteCount(),4);assert.equal(elements.captureDialog.open,true)
-elements.captureDialog.close();delete context.navigator.userAgent;delete context.navigator.userActivation
+await elements.capture.onclick({detail:1});assert.equal(noteCount(),4);assert.equal(elements.captureNotice.hidden,false);assert.equal(run('clipboardRetry'),null)
+run('clearCaptureNotice()');delete context.navigator.userAgent;delete context.navigator.userActivation
 console.log('PASS cancelled clipboard request is not automatically retried')
 
 init();nav.children[1].click();elements.quickText.value='タッチで単体'
@@ -515,14 +516,14 @@ console.log('PASS composed flight inherits release tangent and ends at exact des
 delete context.navigator.vibrate
 
 init();context.navigator.clipboard={read:async()=>{throw Error('permission denied')}}
-await run('fromClipboard()');assert.equal(elements.captureDialog.open,true);assert.equal(elements.captureSave.hidden,true)
-await document.onpaste({target:elements.captureText,clipboardData:{files:[],types:['text/plain'],getData:t=>t==='text/plain'?'ネイティブ貼り付け':''},preventDefault(){}})
-assert.equal(noteCount(),5);assert.equal(elements.captureDialog.open,false)
-console.log('PASS native paste fallback automatically adds and closes without pressing Add')
-init();context.navigator.clipboard={read:async()=>{throw Error('permission denied')}}
-await run('fromClipboard()');elements.captureText.value='入力イベントだけ';elements.captureText.oninput({inputType:'insertFromPaste'})
-await Promise.resolve();await Promise.resolve();await Promise.resolve();assert.equal(noteCount(),5);assert.equal(elements.captureDialog.open,false)
-console.log('PASS native keyboard insertFromPaste fallback commits automatically')
+await run('fromClipboard()');assert.equal(elements.captureNotice.hidden,false);assert.equal(elements.quickComposer.hidden,true)
+await document.onpaste({target:main,clipboardData:{files:[],types:['text/plain'],getData:t=>t==='text/plain'?'ネイティブ貼り付け':''},preventDefault(){}})
+assert.equal(noteCount(),5);assert.equal(elements.captureNotice.hidden,true)
+console.log('PASS system paste on the board still directly adds without needing any input field')
+init();context.navigator.clipboard={read:async()=>[]}
+await run('fromClipboard()');assert.equal(elements.captureNotice.hidden,false);assert.equal(noteCount(),4)
+assert.equal(elements.captureNotice.textContent,'クリップボードが空です');assert.equal(elements.quickComposer.hidden,true)
+console.log('PASS empty clipboard leaves the board alone and does not ask for text entry')
 init();clipboardReads=0;context.navigator.clipboard={read:async()=>{clipboardReads++;return [{types:['text/plain'],getType:async()=>({text:async()=> '実際の内容'})}]}}
 run("clipboardPermission={state:'granted'}")
 elements.capture.onpointerdown(quickEvent(elements.capture,77,742));advance(30);elements.capture.onpointermove(quickEvent(elements.capture,120,620))

@@ -911,24 +911,24 @@ async function importCapture(content,spot,options={}){
   if(!result.length)return false
   storeCapture(result,spot,options)
   return true
- }catch(err){statusText.textContent='取り込み不可';alert(err.message||'取り込みに失敗しました');return false}
+ }catch(err){statusText.textContent='取り込み不可';if(!options.quiet)alert(err.message||'取り込みに失敗しました');return false}
 }
-let captureFallbackOptions={},captureFallbackBusy=false
-const captureRetry=document.querySelector('#captureRetry')
+// Quick paste never opens an editor or a keyboard. A failed read is only
+// a transient, non-modal notice. A new explicit tap may try text-only on iOS.
+const captureNotice=document.querySelector('#captureNotice')
+let captureNoticeTimer=null,clipboardRetry=null
 const appleTouchClipboard=()=>/iPhone|iPad|iPod/.test(navigator.userAgent||'')||(/Macintosh/.test(navigator.userAgent||'')&&(navigator.maxTouchPoints||0)>1)
 const clipClock=()=>window.performance?.now?.()??Date.now()
 const hasClipContent=c=>!!(c&&(c.files?.length||c.html||c.text||c.uri))
-function openCapture(message,options={}){
- captureFallbackOptions=options
- if(editor.open||guide.open)return
- closeQuickComposer()
- // Prefer another direct native gesture over requiring a long press.
- // Manual system paste stays available for unsupported formats and browsers.
- const canRetry=!!(captureRetry&&appleTouchClipboard()&&navigator.clipboard?.readText)
- if(captureRetry)captureRetry.hidden=!canRetry
- captureMessage.textContent=canRetry?'「文字をペースト」で直接取り込めます。画像や読み取り不可の場合は入力欄にペーストしてください。':(message||'コピーした画像・文章・URLを貼り付けてください。')
- if(!captureDialog.open){captureText.value='';captureSave.hidden=true;captureDialog.showModal()}
- if(canRetry)captureRetry.focus();else captureText.focus()
+function clearCaptureNotice(){
+ clearTimeout(captureNoticeTimer);captureNoticeTimer=null
+ clipboardRetry=null
+ captureNotice.hidden=true;captureNotice.textContent=''
+}
+function showCaptureNotice(message,retry=null){
+ clearCaptureNotice();clipboardRetry=retry
+ captureNotice.textContent=message;captureNotice.hidden=false
+ captureNoticeTimer=setTimeout(clearCaptureNotice,retry?5000:3000)
 }
 let clipboardBusy=false
 async function readClipboardText(){
@@ -962,76 +962,52 @@ async function readClipboard({explicit=false}={}){
  else throw Error('read unsupported')
  return {files,html,text,uri}
 }
-async function fromClipboard(options={},prepared=null){
- if(editor.open||guide.open||captureDialog.open||gesture||clipboardBusy||!boardReady)return false
+async function fromClipboard(options={},prepared=null,{retryText=false}={}){
+ if(editor.open||guide.open||syncDialog?.open||backDialog?.open||shareDialog?.open||gesture||clipboardBusy||!boardReady)return false
  clipboardBusy=true
- // Start the browser's read in the actual click/release, before rendering,
- // focusing another element or awaiting unrelated work.
+ clearCaptureNotice()
+ // Invoke the actual system read in the trusted tap/release. Nothing
+ // focuses a text input or opens a custom dialog, even if permission fails.
  try{
-  const request=prepared||readClipboard({explicit:true})
+  const request=retryText?readClipboardText():(prepared||readClipboard({explicit:true}))
   stopBoardGlide()
   capture.classList.add('is-reading')
   const content=await request
   if(!content)throw Error('read unavailable')
-  if(hasClipContent(content))return await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})
-  statusText.textContent='クリップボードが空です'
- }catch{openCapture('読み取りが許可されない場合は、入力欄にペーストするとそのまま追加します。',options)}
- finally{clipboardBusy=false;capture.classList.remove('is-reading')}
+  if(hasClipContent(content)){
+   const ok=await importCapture(content,options.spot||swatchSpot(),{undo:true,...options,quiet:true})
+   if(!ok)showCaptureNotice('取り込める内容がありません')
+   return ok
+  }
+  showCaptureNotice(retryText?'文字やURLが見つかりません':'クリップボードが空です')
+ }catch(error){
+  // A second tap is a fresh user gesture; never retry after a dismissal
+  // without another action. Keep the original intended placement only
+  // during the short, explicit retry window.
+  if(!retryText&&appleTouchClipboard()&&navigator.clipboard?.read&&navigator.clipboard?.readText&&error?.name!=='AbortError'){
+   showCaptureNotice('もう一度タップして文字を取り込む',options)
+  }else showCaptureNotice('ペーストできませんでした')
+ }finally{clipboardBusy=false;capture.classList.remove('is-reading')}
  return false
 }
-captureCancel.onclick=()=>captureDialog.close()
-if(captureRetry)captureRetry.onclick=async()=>{
- if(captureFallbackBusy||clipboardBusy||!captureDialog.open)return
- clipboardBusy=true
- captureRetry.disabled=true
- try{
-  const content=await readClipboardText()
-  if(!captureDialog.open)return
-  if(hasClipContent(content)){await finishCapturePaste(content);return}
-  captureMessage.textContent='文字やURLが見つかりません。画像などは入力欄からペーストできます。'
- }catch{
-  captureMessage.textContent='iOSが直接の読み取りを許可しませんでした。入力欄からペーストしてください。'
- }finally{
-  clipboardBusy=false;captureRetry.disabled=false
-  if(captureDialog.open)captureText.focus()
- }
-}
-async function finishCapturePaste(content){
- if(captureFallbackBusy||!captureDialog.open)return false
- captureFallbackBusy=true
- const options=captureFallbackOptions
- try{
-  const ok=await importCapture(content,options.spot||swatchSpot(),{undo:true,...options})
-  if(ok&&captureDialog.open)captureDialog.close()
-  return ok
- }finally{captureFallbackBusy=false}
-}
-captureText.oninput=e=>{
- captureSave.hidden=!captureText.value.trim()
- // Some iOS keyboards insert via native Paste without a ClipboardEvent.
- if(e.inputType==='insertFromPaste'&&captureText.value.trim())finishCapturePaste({text:captureText.value})
-}
-captureDialog.querySelector('form').onsubmit=async e=>{
- e.preventDefault();return finishCapturePaste({text:captureText.value})
-}
 document.onpaste=async e=>{
- if(guide.open||syncDialog?.open||(quickComposer&&!quickComposer.hidden&&e.target===quickText))return
+ if(guide.open||syncDialog?.open||backDialog?.open||shareDialog?.open||(quickComposer&&!quickComposer.hidden&&e.target===quickText))return
  const content=transferContent(e.clipboardData)
  if(editor.open){
   // Editing an existing card retains native text paste.
   if(content.files.length&&current.type==='photo'){e.preventDefault();readImage(content.files[0])}
   return
  }
- if(!content.files.length&&!content.html&&!content.text&&!content.uri)return
+ if(clipboardBusy||!hasClipContent(content))return
  e.preventDefault()
- if(captureDialog.open){await finishCapturePaste(content);return}
+ clearCaptureNotice()
  await importCapture(content,swatchSpot(),{undo:true})
 }
 function acceptsDrag(data){
  return Array.from(data?.types||[]).some(t=>['Files','text/html','text/plain','text/uri-list'].includes(t))
 }
 main.ondragover=e=>{
- if(editor.open||guide.open||captureDialog.open||!acceptsDrag(e.dataTransfer))return
+ if(editor.open||guide.open||!acceptsDrag(e.dataTransfer))return
  e.preventDefault();e.dataTransfer.dropEffect='copy'
  main.classList.add('accepting-drop')
 }
@@ -1040,7 +1016,7 @@ main.ondragleave=e=>{
 }
 main.ondrop=async e=>{
  main.classList.remove('accepting-drop')
- if(editor.open||guide.open||captureDialog.open||!acceptsDrag(e.dataTransfer))return
+ if(editor.open||guide.open||!acceptsDrag(e.dataTransfer))return
  e.preventDefault()
  const content=transferContent(e.dataTransfer),spot=swatchSpot(e.clientX,e.clientY)
  content.probeImage=true
@@ -1263,7 +1239,7 @@ function composeCards(cards){
  return placed
 }
 function arrangeBoard(){
- if(notes.length<2||gesture||editor.open||captureDialog.open||guide.open)return
+ if(notes.length<2||gesture||editor.open||guide.open)return
  stopBoardGlide()
  const cards=visibleCards()
  if(cards.length<2)return
@@ -2261,7 +2237,7 @@ function projectedDrop(p){
 }
 capture.oncontextmenu=e=>{if(capturePull?.detached)e.preventDefault()}
 capture.onpointerdown=e=>{
- if(e.pointerType==='touch'||e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||captureDialog.open||!boardReady)return
+ if(e.pointerType==='touch'||e.button!==0||gesture||capturePull||clipboardBusy||editor.open||guide.open||!boardReady)return
  ignoreClipboardClick=false
  capturePull=beginPull(e,capture)
 }
@@ -2291,7 +2267,8 @@ capture.onpointercancel=capture.onlostpointercapture=e=>{
 capture.onclick=e=>{
  if(ignoreClipboardClick&&e?.detail!==0){ignoreClipboardClick=false;return}
  ignoreClipboardClick=false
- return fromClipboard({launch:captureOrigin(capture)})
+ const retry=clipboardRetry
+ return retry?fromClipboard(retry,null,{retryText:true}):fromClipboard({launch:captureOrigin(capture)})
 }
 // Native touch events supply a stable target and trusted touchend on iOS.
 // Pointer events continue to handle mouse and pen without duplicate actions.
@@ -2331,7 +2308,7 @@ function closeQuickComposer(){
  quickText.blur?.()
 }
 function openQuickComposer(){
- if(!quickComposer||!boardReady||gesture||editor.open||guide.open||captureDialog.open)return
+ if(!quickComposer||!boardReady||gesture||editor.open||guide.open)return
  stopBoardGlide()
  quickComposer.hidden=false
  document.body?.classList.add('is-quick-composing')
@@ -2391,7 +2368,7 @@ if(window.ShrikeCloud&&syncDialog){
  cloudSync=new window.ShrikeCloud.Sync({
   notes:()=>notes,
   clearDemo:()=>{notes=[];deleted=[];render()},
-  busy:()=>!boardReady||!!gesture||!!capturePull||!!composePull||clipboardBusy||!!coastFrame||editor.open||captureDialog.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
+  busy:()=>!boardReady||!!gesture||!!capturePull||!!composePull||clipboardBusy||!!coastFrame||editor.open||backDialog?.open||shareDialog?.open||!!motionEngine.jobs.size,
   online:()=>navigator.onLine!==false,
   persist:()=>persist(),
   status:showStatus,
