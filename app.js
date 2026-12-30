@@ -46,7 +46,7 @@ const syncDialog=document.querySelector('#cloudDialog')
 const bundlesEnabled=true
 const activeArrivals=new Map()
 let bundles=[]
-const copyBundles=()=>bundles.map(g=>({ids:[...g.ids],open:!!g.open,...(g.home?{home:g.home.map(v=>({...v}))}:{})}))
+const copyBundles=()=>bundles.map(g=>({ids:[...g.ids],open:!!g.open,...(g.open&&Number.isFinite(g.fanAngle)?{fanAngle:g.fanAngle}:{}),...(g.home?{home:g.home.map(v=>({...v}))}:{})}))
 function ensureBundleIds(){
  if(!bundlesEnabled)return
  for(const n of notes)if(!n.id)n.id='n_'+crypto.randomUUID().replace(/-/g,'')
@@ -55,7 +55,7 @@ function cleanBundles(){
  const ids=new Set(notes.map(n=>n.id)),seen=new Set()
  bundles=bundles.filter(g=>Array.isArray(g.ids)).map(g=>{
   const members=g.ids.filter(id=>ids.has(id)&&!seen.has(id)&&(seen.add(id),true))
-  return {ids:members,open:!!g.open,...(g.open&&Array.isArray(g.home)?{home:g.home.filter(v=>members.includes(v.id)).map(v=>({...v}))}:{})}
+  return {ids:members,open:!!g.open,...(g.open&&Number.isFinite(g.fanAngle)?{fanAngle:g.fanAngle}:{}),...(g.open&&Array.isArray(g.home)?{home:g.home.filter(v=>members.includes(v.id)).map(v=>({...v}))}:{})}
  }).filter(g=>g.ids.length>1)
 }
 function bundleFor(n){return bundlesEnabled?bundles.find(g=>g.ids.includes(n.id)):null}
@@ -107,7 +107,7 @@ function closeFan(g){
   if(v){n.x=v.x;n.y=v.y;if(v.r===undefined)delete n.r;else n.r=v.r}
   flippedCards.delete(n.id)
  }
- g.open=false;delete g.home
+ g.open=false;delete g.home;delete g.fanAngle
 }
 function animateFanOpen(ids,origin){
  if(!origin||reducedMotion())return
@@ -2020,30 +2020,101 @@ function clearCardGesture(g){
  else if(g.card)restorePaper(g.card)
  if(g.changed)persist()
 }
-function startFanPinch(group){
- clearHold();restorePaper(gesture.card,false)
- const origin=fanAnchor(group),cards=fanCards(group)
- for(const c of cards){clearSettle(c);paperFor(c).anchor=null;restorePaper(c,false)}
- gesture={mode:'fan-pinch',group,origin,cards,pinchStart:pair()[2],progress:1}
+// A thumb holds a physical hinge on the paper. Only the other thumb's
+// angular movement drives the fan; radial movement does not change it.
+// The renderer shares this point across the sheets even at different sizes.
+const FAN_MAX_ANGLE=76,FAN_CLOSE_ANGLE=12
+function angleFanGroup(g,candidate){
+ if(!g?.card||!candidate||g.changed||g.pickedIds?.size||g.collectTap)return null
+ if(!['press','hold','fan-touch','fan-rest'].includes(g.mode))return null
+ const group=bundleFor(g.card.note)
+ return group&&bundleFor(candidate.note)===group?group:null
 }
-function updateFanPinch(g){
- const d=pair()[2],progress=clamp((d/g.pinchStart-.2)/.8,0,1)
- g.progress=progress
- for(const c of g.cards){
-  const p=paperFor(c),n=c.note,o=g.origin
-  p.x=o.x-p.w/2+(n.x-(o.x-p.w/2))*progress
-  p.y=o.y-p.h/2+(n.y-(o.y-p.h/2))*progress
-  p.r=o.r+((n.r||0)-o.r)*progress
+function angleBetween(p,q){return Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI}
+function fanPivotFor(card,point){
+ const rect=main.getBoundingClientRect(),n=card.note,m=cardMetrics(card),r=(n.r||0)*Math.PI/180
+ const x=(point.x-rect.left-X)/z,y=(point.y-rect.top-Y)/z
+ const dx=x-(n.x+m.w/2),dy=y-(n.y+m.h/2),size=noteSize(n)
+ // Use the exact contact, rather than clamping it to a nearby corner.
+ return {x,y,u:.5+(dx*Math.cos(r)+dy*Math.sin(r))/(m.w*size),v:.5+(-dx*Math.sin(r)+dy*Math.cos(r))/(m.h*size)}
+}
+function angleFanPose(g,c,i,angle){
+ const m=cardMetrics(c),s=noteSize(c.note),p=g.pivot
+ const r=g.baseR+angle*i/Math.max(1,g.cards.length-1),a=r*Math.PI/180
+ const dx=(.5-p.u)*m.w*s,dy=(.5-p.v)*m.h*s
+ return {x:p.x+dx*Math.cos(a)-dy*Math.sin(a)-m.w/2,y:p.y+dx*Math.sin(a)+dy*Math.cos(a)-m.h/2,r}
+}
+function startAngleFan(group,previous){
+ clearHold()
+ const [[pivotId,currentPivot],[driverId,driverPoint]]=[...points.entries()]
+ const pivotPoint=previous.pivotPoint||currentPivot
+ const cards=fanCards(group),head=cards.at(-1),wasOpen=group.open
+ const baseR=group.home?.find(v=>v.id===head.note.id)?.r??(wasOpen?cards[0].note.r||0:head.note.r||0)
+ // Older tap-open fans have no recorded angle; their current rotations
+ // supply it. Initial residuals preserve their precise current layout.
+ const startAngle=wasOpen?(group.fanAngle??((head.note.r||0)-(cards[0].note.r||0)||32)):0
+ const g={mode:'fan-angle',group,cards,wasOpen,pivotId,driverId,pivotPoint:{...pivotPoint},pivot:fanPivotFor(previous.card,pivotPoint),
+  baseR,anchorId:previous.card.note.id,startAngle,angle:startAngle,sign:Math.sign(startAngle),lastTheta:angleBetween(pivotPoint,driverPoint),pending:0,offsets:[],before:groupState()}
+ if(previous.mode==='hold')finishHeld(previous,false)
+ for(let i=0;i<cards.length;i++){
+  const c=cards[i],n=c.note
+  clearSettle(c);paperFor(c).anchor=null;restorePaper(c,false)
+  const ideal=angleFanPose(g,c,i,startAngle)
+  g.offsets.push(wasOpen?{x:n.x-ideal.x,y:n.y-ideal.y,r:(n.r||0)-ideal.r}:{x:0,y:0,r:0})
+  c.classList.add('is-angle-fan');c.style.setProperty('--angle-layer',String(i))
+ }
+ gesture=g;drawAngleFan(g)
+}
+function drawAngleFan(g){
+ const residual=g.wasOpen?Math.min(1,Math.abs(g.angle/g.startAngle)):0
+ for(let i=0;i<g.cards.length;i++){
+  const c=g.cards[i],p=paperFor(c),v=angleFanPose(g,c,i,g.angle),o=g.offsets[i]
+  Object.assign(p,{x:v.x+o.x*residual,y:v.y+o.y*residual,r:v.r+o.r*residual,a:1,s:1,b:0,mx:0,my:0,drive:0})
   drawPaper(p)
  }
 }
-function finishFanPinch(g,cancelled){
- if(!cancelled&&g.progress<.52&&bundles.includes(g.group)){toggleBundle(g.group);return}
- for(const c of g.cards)restorePaper(c)
+function updateAngleFan(g,id){
+ // Left thumb is an anchor, not a second zoom/pan handle. Its tiny
+ // involuntary movements cannot shift or rotate the board or the fan.
+ if(id!==g.driverId)return
+ const p=points.get(g.driverId)
+ if(!p)return
+ if(Math.hypot(p.x-g.pivotPoint.x,p.y-g.pivotPoint.y)<18){g.lastTheta=null;return}
+ const theta=angleBetween(g.pivotPoint,p)
+ if(g.lastTheta===null){g.lastTheta=theta;return}
+ const delta=((theta-g.lastTheta+540)%360)-180
+ g.lastTheta=theta
+ if(!g.sign){
+  g.pending+=delta
+  if(Math.abs(g.pending)<2)return
+  g.sign=Math.sign(g.pending);g.angle=g.pending;g.pending=0
+ }else g.angle+=delta
+ // Clamp each increment: reversing at the limit immediately closes.
+ g.angle=g.sign*clamp(g.sign*g.angle,0,FAN_MAX_ANGLE)
+ drawAngleFan(g)
+}
+function finishAngleFan(g,cancelled){
+ for(const c of g.cards){c.classList.remove('is-angle-fan');c.style.removeProperty?.('--angle-layer')}
+ if(cancelled||!bundles.includes(g.group)||Math.abs(g.angle-g.startAngle)<.5||(!g.wasOpen&&Math.abs(g.angle)<FAN_CLOSE_ANGLE)){
+  for(const c of g.cards)restorePaper(c,false)
+  return
+ }
+ remember(g.before)
+ if(Math.abs(g.angle)<FAN_CLOSE_ANGLE){
+  const from=fanVisuals(g.group),ids=[...g.group.ids]
+  closeFan(g.group);render();animateFanClose(ids,from)
+ }else{
+  if(!g.wasOpen){
+   for(const other of bundles)if(other!==g.group&&other.open)closeFan(other)
+   g.group.home=bundleNotes(g.group).map(n=>({id:n.id,x:n.x,y:n.y,r:n.r}))
+  }
+  g.group.open=true;g.group.fanAngle=g.angle
+  for(const c of g.cards){const p=paperFor(c),n=c.note;n.x=p.x;n.y=p.y;n.r=p.r}
+  render()
+ }
+ persist()
 }
 function startPinch(candidate){
- const prev=gesture,group=isOpenFanGesture(prev)&&prev.mode!=='fan-pull'?prev.fanGroup:null
- if(group?.open&&candidate&&candidate!==prev.card&&bundleFor(candidate.note)===group){if(prev.mode==='fan-scrub')finishFanScrub(prev);startFanPinch(group);return}
  if(gesture?.mode==='hold'&&gesture.card){startCardPinch(gesture);return}
  clearCardGesture(gesture)
  const [x,y,d]=pair()
@@ -2101,6 +2172,15 @@ main.addEventListener('contextmenu',e=>{
 })
 main.onpointerdown=e=>{
  if(gesture?.mode==='fan-ended'||cornerPull||capturePull||composePull||e.button!==0||points.size>=2||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return
+ if(points.size===1&&!points.has(e.pointerId)){
+  const candidate=e.target.closest('article:not(.is-deleting)'),group=angleFanGroup(gesture,candidate)
+  const p=point(e),first=points.values().next().value
+  if(group&&Math.hypot(p.x-first.x,p.y-first.y)>=18){
+   try{main.setPointerCapture(e.pointerId)}catch{}
+   points.set(e.pointerId,p);startAngleFan(group,gesture);e.preventDefault?.();return
+  }
+ }
+ if(gesture?.mode==='fan-rest')return
  if(gesture?.mode==='hold'&&points.size===1&&!points.has(e.pointerId)){
   if(gesture.collectTap)return
   const candidate=e.target.closest('article:not(.is-deleting)')
@@ -2139,10 +2219,11 @@ main.onpointermove=e=>{
  const g=gesture
  if(points.size===2){
   points.set(e.pointerId,p)
-  if(g.mode==='fan-pinch')updateFanPinch(g);else if(g.mode==='card-pinch')updateCardPinch(g);else if(g.mode==='pinch')updatePinch(g)
+  if(g.mode==='fan-angle')updateAngleFan(g,e.pointerId);else if(g.mode==='card-pinch')updateCardPinch(g);else if(g.mode==='pinch')updatePinch(g)
   return
  }
  points.set(e.pointerId,p)
+ if(g.mode==='fan-ended'||g.mode==='fan-rest')return
  recordMotion(g,p,e.timeStamp)
  if(isOpenFanGesture(g)){followOpenFan(g,p);return}
  const totalX=p.x-g.start.x,totalY=p.y-g.start.y
@@ -2208,16 +2289,24 @@ function endPointer(e,cancelled){
  if(endCollectTap(gesture,e,cancelled))return
  if(!points.has(e.pointerId))return
  const g=gesture,last=points.get(e.pointerId)
- if((g?.mode==='pinch'||g?.mode==='card-pinch'||g?.mode==='fan-pinch')&&!cancelled&&points.size===2){
-  points.set(e.pointerId,point(e));if(g.mode==='fan-pinch')updateFanPinch(g);else if(g.mode==='card-pinch')updateCardPinch(g);else if(g.mode==='pinch')updatePinch(g)
+ if((g?.mode==='pinch'||g?.mode==='card-pinch'||g?.mode==='fan-angle')&&!cancelled&&points.size===2){
+  points.set(e.pointerId,point(e));if(g.mode==='fan-angle')updateAngleFan(g,e.pointerId);else if(g.mode==='card-pinch')updateCardPinch(g);else if(g.mode==='pinch')updatePinch(g)
  }
  points.delete(e.pointerId)
  clearHold()
  if(!g)return
- if(g.mode==='fan-pinch'){
-  gesture=null;finishFanPinch(g,cancelled);if(points.size)gesture={mode:'fan-ended'};return
+ if(g.mode==='fan-angle'){
+  gesture=null;finishAngleFan(g,cancelled)
+  if(points.size){
+   const anchor=points.has(g.pivotId)&&!cancelled&&[...board.children].find(c=>c.note?.id===g.anchorId)
+   const group=anchor&&bundleFor(anchor.note)
+   // The holding thumb can stay down while the sweeping thumb takes a
+   // fresh grip, then continue opening or closing the same fan.
+   gesture=group?{mode:'fan-rest',card:group.open?anchor:fanCards(group).at(-1),pivotPoint:g.pivotPoint}:{mode:'fan-ended'}
+  }
+  return
  }
- if(g.mode==='fan-ended'){if(!points.size)gesture=null;return}
+ if(g.mode==='fan-ended'||g.mode==='fan-rest'){if(!points.size)gesture=null;return}
  if(g.mode==='card-pinch'){
   if(g.changed){remember({layout:[g.snapshot]});persist()}
   if(points.size){
