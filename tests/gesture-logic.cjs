@@ -703,6 +703,9 @@ assert.equal(sheet.classList.contains('is-flipped'),true);assert.ok(sheet._backP
 assert.equal(sheet._frontContent[0].inert,true);assert.equal(r2('gesture'),null);assert.deepEqual([sheet.note.x,sheet.note.y,sheet.note.r,sheet.note.size],pos)
 corner.onclick({detail:1,stopPropagation(){}});assert.equal(sheet.classList.contains('is-flipped'),true)
 console.log('PASS corner swipe flips once without changing card geometry or moving the board')
+const backActions=sheet._backPanel.children.find(el=>el.classList.contains('back-actions'))
+assert.equal(backActions.children.length,1);assert.ok(backActions.children[0].classList.contains('back-edit'))
+console.log('PASS rear face keeps only the edit button; sharing stays on the drag target')
 // The front's own intrinsic geometry stays in the layout on the reverse.
 const initialFaceHeight=sheet.offsetHeight
 corner.onpointerdown(cornerEvent(220,220));corner.onpointerup(cornerEvent(220,220))

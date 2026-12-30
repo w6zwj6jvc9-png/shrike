@@ -297,7 +297,7 @@ function setFace(card,back){
  row('back-note',n.backText?.trim()||'補足を書く')
  panel.append(top)
  const actions=document.createElement('div');actions.className='back-actions'
- actions.append(controlButton('裏面を編集',editGlyph,'back-edit',()=>editBack(n)),controlButton('カードを共有',shareGlyph,'back-share',()=>shareCards([n])))
+ actions.append(controlButton('裏面を編集',editGlyph,'back-edit',()=>editBack(n)))
  panel.append(actions);card.append(panel);card._backPanel=panel
 }
 function flipCard(card){
